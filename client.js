@@ -67,6 +67,19 @@
         return createPortal !== null && body !== null ? createPortal(node, body) : node;
       }
 
+      /**
+       * Safe stand-ins for the host's standard hooks on older hosts. DSH 0.2.3
+       * added `useMobile` / `useDocumentPortal` to every slot's standard props,
+       * and the host ModelSelect now calls both while rendering. We re-render
+       * that component inside the progress panel, so a missing hook used to
+       * throw a TypeError, crash the whole header-utilities slot entry and
+       * silently hide the progress entry button. Forward the real hooks from
+       * the slot props; fall back to these when they are absent.
+       */
+      const BodyPortal = ({ children }) => renderInBody(children);
+      const fallbackUseMobile = () => false;
+      const fallbackUseDocumentPortal = () => BodyPortal;
+
       const NS = 'dsh-powerup';
       const SETTINGS_KEY = 'dsh-powerup:settings:v1';
       /**
@@ -85,7 +98,7 @@
       const requirementCreateDraft = { workspaceId: null, title: '', text: '', scope: 'current' };
       /** Fallback bucket when the hero cannot resolve an owning workspace yet. */
       const UNSCOPED_WORKSPACE = '__unscoped__';
-      const VERSION = '0.19.10';
+      const VERSION = '0.19.11';
       const MENU_GAP = 8;
       const MENU_WIDTH = 248;
       /** Reference scheme understood by the Host's `powerup_step_read` tool. */
@@ -11551,10 +11564,20 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       }
 
       /** Render the host's exact composer model dropdown inside the progress header. */
-      function ProgressModelSelect({ sessionId, ctx, t: translate }) {
+      function ProgressModelSelect({ sessionId, ctx, t: translate, useMobile, useDocumentPortal }) {
         const slots = ctx?.get?.('slots');
         const seatRef = useRef(null);
         const [entry, setEntry] = useState(() => findModelSelectEntry(slots));
+        // Keep hook identity stable across renders; the host component calls
+        // these itself, so choose once from the forwarded props or fallback.
+        const mobileHook = useMemo(
+          () => (typeof useMobile === 'function' ? useMobile : fallbackUseMobile),
+          [useMobile],
+        );
+        const portalHook = useMemo(
+          () => (typeof useDocumentPortal === 'function' ? useDocumentPortal : fallbackUseDocumentPortal),
+          [useDocumentPortal],
+        );
         useEffect(() => {
           if (entry !== null || slots === undefined) return undefined;
           const update = () => {
@@ -11628,11 +11651,20 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           }, '…');
         }
         return h('span', { className: 'dsh-powerup-progress-model-seat', ref: seatRef },
-          h(entry.component, { ...face, t: seatT, renderSlot: seatRenderSlot, locked: false }),
+          h(entry.component, {
+            ...face,
+            t: seatT,
+            renderSlot: seatRenderSlot,
+            locked: false,
+            // DSH 0.2.3 ModelSelect requires these standard props. Omitting
+            // them crashes the component and hides the progress entry button.
+            useMobile: mobileHook,
+            useDocumentPortal: portalHook,
+          }),
         );
       }
 
-      function ProgressControl({ sessionId, useWorkspaces }) {
+      function ProgressControl({ sessionId, useWorkspaces, useMobile, useDocumentPortal }) {
         const settings = useSettings();
         const [open, setOpen] = useState(false);
         const [view, setView] = useState(null);
@@ -12028,7 +12060,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
                 t('progress.subtitle'),
               ),
             ),
-            h(ProgressModelSelect, { sessionId, ctx: ctxRef.current, t }),
+            h(ProgressModelSelect, { sessionId, ctx: ctxRef.current, t, useMobile, useDocumentPortal }),
             h('button', {
               type: 'button', className: 'dsh-powerup-progress-close',
               'aria-label': t('progress.close'), onClick: close,
@@ -12135,6 +12167,11 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           // scoped hook; forward it so the requirement modal can resolve the
           // owning workspace (ctx.get('workspaces').list is Host-only).
           useWorkspaces: props?.useWorkspaces,
+          // DSH 0.2.3 standard hooks, forwarded to the host ModelSelect we
+          // render inside the panel. Without them the slot entry crashes and
+          // this very button disappears once the panel is opened.
+          useMobile: props?.useMobile,
+          useDocumentPortal: props?.useDocumentPortal,
         }), 'dsh-powerup: task progress');
 
         register('conversation.hero.options', {

@@ -1331,14 +1331,23 @@ assert.ok(/seat\.querySelector\('\[data-composer-card\]'\)/u.test(source), 'dire
 assert.ok(/data-powerup-req-modal/u.test(source), 'requirement modal is marked so the progress panel ignores its clicks');
 assert.ok(/data-powerup-ws-menu/u.test(source) && /\[data-powerup-model-menu\], \[data-powerup-ws-menu\]/u.test(source), 'workspace dropdown clicks do not close the progress panel');
 assert.ok(/scopeOptions/u.test(source) && /prompts\.workspaceCurrent/u.test(source), 'requirement scope offers only current and all workspaces');
-assert.ok(/useWorkspaces: props\?\.useWorkspaces/u.test(source) && /function ProgressControl\(\{ sessionId, useWorkspaces \}\)/u.test(source), 'progress control receives the scoped useWorkspaces hook');
+assert.ok(/useWorkspaces: props\?\.useWorkspaces/u.test(source) && /function ProgressControl\(\{ sessionId, useWorkspaces, useMobile, useDocumentPortal \}\)/u.test(source), 'progress control receives the scoped useWorkspaces hook');
 assert.ok(/typeof useWorkspaces === 'function'\s*\? useWorkspaces\(workspaceSelector\)/u.test(source), 'workspace id resolves through the client useWorkspaces hook, not Host-only ctx.workspaces.list');
 assert.ok(/resolveWorkspaceIdFromSnapshot\(snapshot, sessionId\)/u.test(source) && !/resolveWorkspaceIdFromSnapshot\(snapshot, sessionRef\.current\)/u.test(source),
   'workspace selector uses sessionId, not the later-declared sessionRef (TDZ would crash the control and hide its entry button)');
+assert.ok(/function ProgressControl\(\{ sessionId, useWorkspaces, useMobile, useDocumentPortal \}\)/u.test(source),
+  'progress control forwards the host standard hooks useMobile and useDocumentPortal');
+assert.ok(/function ProgressModelSelect\(\{ sessionId, ctx, t: translate, useMobile, useDocumentPortal \}\)/u.test(source)
+  && /useMobile: mobileHook/u.test(source) && /useDocumentPortal: portalHook/u.test(source),
+  'the host ModelSelect receives useMobile/useDocumentPortal so opening the panel cannot crash the header utility slot');
+assert.ok(/useMobile: props\?\.useMobile/u.test(source) && /useDocumentPortal: props\?\.useDocumentPortal/u.test(source),
+  'the progress registration forwards the slot standard hooks to ProgressControl');
 assert.ok(/function findModelDirectory\(/u.test(source) && /modelDirectories/u.test(source), 'direct-ask locates the host model directory for snapshot/restore');
 assert.ok(/snap\.modelDir\.select\(snap\.model\)/u.test(source), 'direct-ask restores the previous model selection on close');
 assert.ok(/@media \(max-width:767px\)\{\s*\.dsh-powerup-progress-panel\{left:8px !important/u.test(update.PROGRESS_CSS), 'progress panel becomes a full-width sheet on mobile');
 assert.ok(/generateTitle/u.test(fs.readFileSync(new URL('../lib/direct-ask.js', import.meta.url), 'utf8')), 'LLM title generation exists');
+assert.ok(/at the end of your turn, if you need to ask the user/i.test(fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')),
+  'quick-replies system prompt instructs the agent to offer tappable options when asking the user at turn end');
 {
   const nodes = update.renderMarkdown('# Title\n\n- one\n- two\n\n**bold** and `code`');
   const flat = JSON.stringify(nodes);
@@ -2315,7 +2324,7 @@ const removeFailureResult = await host.__test.performSelfUpdate(
 assert.equal(removeFailureResult.ok, false);
 assert.equal(removeFailureResult.rolledBack, false);
 assert.equal(removeFailureResult.rollbackError, undefined);
-assert.equal(host.__test.SELF_VERSION, '0.19.10');
+assert.equal(host.__test.SELF_VERSION, '0.19.11');
 
 const installFailSpecs = [];
 const installFailManager = {

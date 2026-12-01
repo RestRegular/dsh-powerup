@@ -74,6 +74,7 @@ createQuickRepliesTool(defineTool, {
 });
 assert.equal(definition.name, QUICK_REPLIES_TOOL_NAME);
 assert.match(definition.description, /tappable reply options/i);
+assert.match(definition.description, /at the end of your turn/i, 'tool tells the agent to call it when asking the user at turn end');
 
 const exec = { agent: { id: 'agent-session' }, signal: { aborted: false } };
 const text = await definition.execute({ options: [{ label: 'Go', message: 'please continue' }] }, exec);
