@@ -286,6 +286,12 @@ assert.ok(detailJson.includes('具体描述'), 'detail modal has a 具体描述 
 assert.ok(detailJson.includes('使用教程'), 'detail modal has a 使用教程 section');
 assert.ok(detailJson.includes('dsh-powerup-step-num'), 'tutorial parts render as numbered steps');
 
+// Sub-options live under the right-aligned "More" button, never duplicated in
+// the detail modal; the launcher card no longer carries a redundant More.
+assert.ok(/dsh-powerup-card-foot\{display:flex;align-items:center;justify-content:flex-end/u.test(moduleExports.__test.CSS), 'the More button is right-aligned');
+assert.ok(!/card\.detail \?\? null/u.test(source), 'the detail modal does not render sub-option settings');
+assert.ok(!/featureCard\('launcher'[\s\S]{0,300}detail:/u.test(source), 'the launcher card has no redundant More settings');
+
 // The theme service is a late-provided dependency: wait for it on cold start.
 assert.ok(/ctx\.inject\(\['theme'\], \(scope\) => \{ install\(scope\); \}\)/u.test(source), 'theme toggle waits for the late theme service');
 
@@ -2393,7 +2399,7 @@ const removeFailureResult = await host.__test.performSelfUpdate(
 assert.equal(removeFailureResult.ok, false);
 assert.equal(removeFailureResult.rolledBack, false);
 assert.equal(removeFailureResult.rollbackError, undefined);
-assert.equal(host.__test.SELF_VERSION, '0.19.14');
+assert.equal(host.__test.SELF_VERSION, '0.19.15');
 
 const installFailSpecs = [];
 const installFailManager = {

@@ -98,7 +98,7 @@
       const requirementCreateDraft = { workspaceId: null, title: '', text: '', scope: 'current' };
       /** Fallback bucket when the hero cannot resolve an owning workspace yet. */
       const UNSCOPED_WORKSPACE = '__unscoped__';
-      const VERSION = '0.19.14';
+      const VERSION = '0.19.15';
       const MENU_GAP = 8;
       const MENU_WIDTH = 248;
       /** Reference scheme understood by the Host's `powerup_step_read` tool. */
@@ -4259,7 +4259,7 @@ nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid]:hover [cl
 .dsh-powerup-card-body{margin-top:12px}
 .dsh-powerup-card-how{margin:0 0 0;padding:10px 12px;border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 .dsh-powerup-card-detail{margin-top:12px;padding-top:4px}
-.dsh-powerup-card-foot{display:flex;align-items:center;gap:8px;margin-top:12px}
+.dsh-powerup-card-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:12px}
 .dsh-powerup-how-card .dsh-powerup-section-title{margin-bottom:10px}
 .dsh-powerup-fold-btn{flex:none;display:inline-flex;align-items:center;gap:5px;padding:3px 9px 3px 7px;border:.5px solid var(--dsw-alias-border-l2);border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:18px;cursor:pointer;white-space:nowrap}
 .dsh-powerup-fold-btn:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}
@@ -11059,8 +11059,9 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       // ------------------------------------------------------------------
       /**
        * A feature card's full detail modal: icon + title + full description,
-       * the "how to use" tutorial, and any sub-options (settings) the card carries.
-       * Description and tutorial are shown as two titled sections.
+       * and the "how to use" tutorial. Description and tutorial are the only
+       * two sections: fold-away sub-options (the "More" settings) are never
+       * duplicated here — they live under the card's More button instead.
        */
       function FeatureDetailModal({ card, t, onClose }) {
         const [closing, setClosing] = useState(false);
@@ -11119,7 +11120,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
                   h('p', { className: 'dsh-powerup-detail-modal-desc' }, t(card.descKey)),
                 )
                 : null,
-              steps.length > 0
+              (steps.length > 0 || card.modalExtra !== undefined && card.modalExtra !== null)
                 ? h('section', { className: 'dsh-powerup-detail-section' },
                   h('h3', { className: 'dsh-powerup-detail-section-title' }, t('page.sectionHow')),
                   steps.length === 1
@@ -11130,9 +11131,9 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
                         h('span', null, step),
                       )),
                     ),
+                  card.modalExtra ?? null,
                 )
                 : null,
-              card.detail ?? null,
             ),
           ),
         ));
@@ -11188,11 +11189,12 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         /**
          * One uniform feature card: icon + title + a one-line brief with a
          * Details link and enable switch on its right (aligned with each other),
-         * and a fold/unfold button on the card-foot row for sub-options.
-         * opts: { descKey, howKey, howParts, detailAsDetails }
+         * and a right-aligned fold/unfold button on the card-foot row for
+         * sub-options (the "More" settings; these never enter the detail modal).
+         * opts: { descKey, howKey, howParts, detail, modalExtra }
          */
         const featureCard = (key, iconComp, titleKey, briefKey, opts = {}) => {
-          const { howKey, howParts, detail, descKey, detailAsDetails } = opts;
+          const { howKey, howParts, detail, descKey, modalExtra } = opts;
           const hasSub = detail !== undefined && detail !== null;
           const expanded = expandedCards.has(key);
           const toggleExpanded = () => {
@@ -11202,7 +11204,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             setExpandedCards(next);
           };
           const hasDetail = descKey !== undefined || howKey !== undefined || Array.isArray(howParts);
-          const openDetail = () => setDetailCard({ key, iconComp, titleKey, descKey, howKey, howParts, detail });
+          const openDetail = () => setDetailCard({ key, iconComp, titleKey, descKey, howKey, howParts, modalExtra });
           return h('section', {
             key,
             className: 'dsh-powerup-card' + (settings[key] === false ? ' is-off' : ''),
@@ -11224,7 +11226,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
                 ),
               ),
             ),
-            hasSub && !detailAsDetails
+            hasSub
               ? h('div', { className: 'dsh-powerup-card-foot' },
                 h('button', {
                   type: 'button',
@@ -11236,7 +11238,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
                   h('span', null, t(expanded ? 'page.collapse' : 'page.more'))),
               )
               : null,
-            hasSub && !detailAsDetails && expanded
+            hasSub && expanded
               ? h('div', { className: 'dsh-powerup-card-body' }, detail)
               : null,
           );
@@ -11330,8 +11332,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           featureCard('contextMenu', PowerUpLineIcon, 'page.featureTitle', 'page.featureBrief', {
             descKey: 'page.featureDesc',
             howParts: [t('page.featureHow1'), t('page.featureHow2'), t('page.featureHow3')],
-            detail: actionsDetail,
-            detailAsDetails: true,
+            modalExtra: actionsDetail,
           }),
           featureCard('themeToggle', QuickIcon, 'page.themeTitle', 'page.themeBrief', {
             descKey: 'page.themeDesc',
@@ -11339,9 +11340,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           }),
           featureCard('launcher', LauncherIcon, 'page.launcherTitle', 'page.launcherBrief', {
             descKey: 'page.launcherDesc',
-            detail: h('div', { className: 'dsh-powerup-card-detail' },
-              settingRow('launcher', settings.launcher !== false, t('page.launcherToggle'), t('page.launcherToggleHint')),
-            ),
           }),
           featureCard('sessionSwitch', QuickIcon, 'page.sessionSwitchTitle', 'page.sessionSwitchBrief', { howKey: 'page.sessionSwitchHow', descKey: 'page.sessionSwitchDesc' }),
           featureCard('locateSession', LocateIcon, 'page.locateTitle', 'page.locateBrief', { howKey: 'page.locateHow', descKey: 'page.locateDesc' }),
