@@ -264,8 +264,8 @@ resetHooks();
 const page = moduleExports.__test.PowerUpPage({ ctx });
 assert.equal(page.type, 'div');
 assert.ok(JSON.stringify(page).includes('dsh-powerup-hero'));
-assert.ok(JSON.stringify(page).includes('dsh-powerup-card-detail'), 'the page exposes per-feature detail rows');
-assert.ok(JSON.stringify(page).includes('dsh-powerup-setting'), 'the page exposes the one-click update defaults');
+assert.ok(JSON.stringify(page).includes('dsh-powerup-detail-btn'), 'cards carry a details button');
+assert.ok(!JSON.stringify(page).includes('dsh-powerup-card-detail'), 'detail rows stay folded until expanded');
 
 // Overlay renders nothing until a context menu opens, but the component body
 // must be valid in the root overlay slot.
@@ -2324,7 +2324,7 @@ const removeFailureResult = await host.__test.performSelfUpdate(
 assert.equal(removeFailureResult.ok, false);
 assert.equal(removeFailureResult.rolledBack, false);
 assert.equal(removeFailureResult.rollbackError, undefined);
-assert.equal(host.__test.SELF_VERSION, '0.19.11');
+assert.equal(host.__test.SELF_VERSION, '0.19.12');
 
 const installFailSpecs = [];
 const installFailManager = {

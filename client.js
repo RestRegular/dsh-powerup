@@ -98,7 +98,7 @@
       const requirementCreateDraft = { workspaceId: null, title: '', text: '', scope: 'current' };
       /** Fallback bucket when the hero cannot resolve an owning workspace yet. */
       const UNSCOPED_WORKSPACE = '__unscoped__';
-      const VERSION = '0.19.11';
+      const VERSION = '0.19.12';
       const MENU_GAP = 8;
       const MENU_WIDTH = 248;
       /** Reference scheme understood by the Host's `powerup_step_read` tool. */
@@ -118,6 +118,8 @@
           'page.featureDesc': '在轨迹页面右键任意记录，快速复制、引用、查看详情、复制步骤引用，或从该记录 Fork 出一个新会话。',
           'page.enabled': '已启用',
           'page.disabled': '已停用',
+          'page.details': '详情',
+          'page.collapse': '收起',
           'page.actions': '可用操作',
           'page.howTitle': '怎么用',
           'page.how1': '打开任意会话，切到顶部的「轨迹」视图。',
@@ -527,6 +529,8 @@
           'page.featureDesc': 'Right-click any trajectory record to copy it, quote it, open its inspector, copy a step reference, or fork the session at that point.',
           'page.enabled': 'Enabled',
           'page.disabled': 'Disabled',
+          'page.details': 'Details',
+          'page.collapse': 'Hide',
           'page.actions': 'What you can do',
           'page.howTitle': 'How to use it',
           'page.how1': 'Open a session and switch to the Trajectory view.',
@@ -4200,9 +4204,14 @@ nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid]:hover [cl
 .dsh-powerup-card{margin:0 0 14px;padding:16px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);transition:opacity .14s ease}
 .dsh-powerup-card.is-off .dsh-powerup-card-icon,.dsh-powerup-card.is-off .dsh-powerup-card-copy{opacity:.55}
 .dsh-powerup-card-head{display:flex;align-items:flex-start;gap:12px}
-.dsh-powerup-card-how{margin:12px 0 0;padding:10px 12px;border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.dsh-powerup-card-body{margin-top:12px}
+.dsh-powerup-card-how{margin:0 0 0;padding:10px 12px;border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 .dsh-powerup-card-detail{margin-top:12px;padding-top:4px}
 .dsh-powerup-how-card .dsh-powerup-section-title{margin-bottom:10px}
+.dsh-powerup-detail-btn{flex:none;padding:3px 9px;border:.5px solid var(--dsw-alias-border-l2);border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:18px;cursor:pointer;white-space:nowrap}
+.dsh-powerup-detail-btn:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}
+.dsh-powerup-detail-btn.on{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
+.dsh-powerup-detail-btn:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 .dsh-powerup-card-icon{flex:none;display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:9px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
 .dsh-powerup-card-copy{min-width:0;flex:1 1 auto}
 .dsh-powerup-card-copy h2{margin:0;font-size:14px;line-height:1.35;font-weight:650}
@@ -4399,7 +4408,7 @@ nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid]:hover [cl
 .dsh-powerup-update-quick-note-title{display:flex;align-items:center;gap:6px;color:var(--dsw-alias-state-warn-label);font-size:12px;line-height:17px;font-weight:500}
 .dsh-powerup-update-quick-note .dsh-powerup-update-note{color:var(--dsw-alias-label-secondary)}
 .dsh-powerup-update-close:focus-visible,.dsh-powerup-update-toggle:focus-visible,.dsh-powerup-update-version:focus-visible,.dsh-powerup-update-select-trigger:focus-visible,.dsh-powerup-update-option:focus-visible,.dsh-powerup-update-primary:focus-visible,.dsh-powerup-update-ghost:focus-visible,.dsh-powerup-update-quick:focus-visible,.dsh-powerup-update-button:focus-visible,.dsh-powerup-restart-action:focus-visible,.dsh-powerup-update-default:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
-@media (max-width:680px){.dsh-powerup-page{padding:20px 16px 42px}.dsh-powerup-actions{grid-template-columns:minmax(0,1fr)}.dsh-powerup-hero-art{width:54px;height:54px}.dsh-powerup-hero h1{font-size:19px}.dsh-powerup-card-head{flex-wrap:wrap}.dsh-powerup-switch{margin-left:auto}.dsh-powerup-update-mask{padding:12px}.dsh-powerup-update-dialog{max-height:calc(100dvh - 24px)}.dsh-powerup-update-head{padding:18px 12px 10px 18px}.dsh-powerup-update-body{padding:0 18px 4px}.dsh-powerup-update-foot{padding:14px 18px 18px}}
+@media (max-width:680px){.dsh-powerup-page{padding:20px 16px 42px}.dsh-powerup-actions{grid-template-columns:minmax(0,1fr)}.dsh-powerup-hero-art{width:54px;height:54px}.dsh-powerup-hero h1{font-size:19px}.dsh-powerup-card-head{flex-wrap:wrap}.dsh-powerup-detail-btn{margin-left:auto}.dsh-powerup-update-mask{padding:12px}.dsh-powerup-update-dialog{max-height:calc(100dvh - 24px)}.dsh-powerup-update-head{padding:18px 12px 10px 18px}.dsh-powerup-update-body{padding:0 18px 4px}.dsh-powerup-update-foot{padding:14px 18px 18px}}
 `;
 
       const SESSION_SWITCH_CSS = `
@@ -10811,6 +10820,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         const settings = useSettings();
         const [, forceLocale] = useState(0);
         const [tab, setTab] = useState('features');
+        const [expandedCards, setExpandedCards] = useState(() => new Set());
         useEffect(() => {
           const locale = ctx.get('locale');
           if (locale === undefined || typeof locale.subscribe !== 'function') return undefined;
@@ -10853,22 +10863,44 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           );
         };
 
-        /** One uniform feature card: icon + title + description + toggle, with optional detail rows. */
-        const featureCard = (key, iconComp, titleKey, descKey, howKey, detail) => h('section', {
-          key,
-          className: 'dsh-powerup-card' + (settings[key] === false ? ' is-off' : ''),
-        },
-          h('div', { className: 'dsh-powerup-card-head' },
-            h('div', { className: 'dsh-powerup-card-icon' }, h(iconComp, { size: 18 })),
-            h('div', { className: 'dsh-powerup-card-copy' },
-              h('h2', null, t(titleKey)),
-              h('p', null, t(descKey)),
+        /** One uniform feature card: icon + title + description, a details button that folds the body, and an enable/disable switch. */
+        const featureCard = (key, iconComp, titleKey, descKey, howKey, detail) => {
+          const hasDetail = howKey !== undefined || detail !== undefined;
+          const expanded = expandedCards.has(key);
+          const toggleExpanded = () => {
+            const next = new Set(expandedCards);
+            if (next.has(key)) next.delete(key);
+            else next.add(key);
+            setExpandedCards(next);
+          };
+          return h('section', {
+            key,
+            className: 'dsh-powerup-card' + (settings[key] === false ? ' is-off' : ''),
+          },
+            h('div', { className: 'dsh-powerup-card-head' },
+              h('div', { className: 'dsh-powerup-card-icon' }, h(iconComp, { size: 18 })),
+              h('div', { className: 'dsh-powerup-card-copy' },
+                h('h2', null, t(titleKey)),
+                h('p', null, t(descKey)),
+              ),
+              hasDetail
+                ? h('button', {
+                  type: 'button',
+                  className: 'dsh-powerup-detail-btn' + (expanded ? ' on' : ''),
+                  'aria-expanded': expanded ? 'true' : 'false',
+                  onClick: toggleExpanded,
+                }, t(expanded ? 'page.collapse' : 'page.details'))
+                : null,
+              toggle(key, t(titleKey)),
             ),
-            toggle(key, t(titleKey)),
-          ),
-          howKey !== undefined ? h('p', { className: 'dsh-powerup-card-how' }, t(howKey)) : null,
-          detail ?? null,
-        );
+            hasDetail && expanded
+              ? h('div', { className: 'dsh-powerup-card-body' },
+                howKey !== undefined ? h('p', { className: 'dsh-powerup-card-how' }, t(howKey)) : null,
+                detail ?? null,
+              )
+              : null,
+          );
+        };
 
         /** A label/hint sub-row inside a card (for secondary options). */
         const settingRow = (key, checked, label, hint) => h('div', { key, className: 'dsh-powerup-setting' },
