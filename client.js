@@ -98,7 +98,7 @@
       const requirementCreateDraft = { workspaceId: null, title: '', text: '', scope: 'current' };
       /** Fallback bucket when the hero cannot resolve an owning workspace yet. */
       const UNSCOPED_WORKSPACE = '__unscoped__';
-      const VERSION = '0.19.13';
+      const VERSION = '0.19.14';
       const MENU_GAP = 8;
       const MENU_WIDTH = 248;
       /** Reference scheme understood by the Host's `powerup_step_read` tool. */
@@ -116,11 +116,16 @@
           'page.subtitle': '给 DeepSeek Harness 加一点助推。',
           'page.featureTitle': '轨迹右键菜单',
           'page.featureDesc': '在轨迹页面右键任意记录，快速复制、引用、查看详情、复制步骤引用，或从该记录 Fork 出一个新会话。',
+          'page.featureHow1': '打开任意会话，切到顶部的「轨迹」视图。',
+          'page.featureHow2': '在记录行上右键；在空白处右键可执行会话级操作。',
+          'page.featureHow3': '菜单支持 ↑ / ↓ 选择、Enter 执行、Esc 关闭。',
           'page.enabled': '已启用',
           'page.disabled': '已停用',
           'page.details': '详情',
           'page.more': '更多',
           'page.collapse': '收起',
+          'page.sectionDesc': '具体描述',
+          'page.sectionHow': '使用教程',
           'page.featureBrief': '右键轨迹记录，快速复制、引用、查看、Fork。',
           'page.launcherBrief': '把侧边栏面板按钮变成可拖拽排序的图标网格。',
           'page.sessionSwitchBrief': '点击会话标题，在运行中的会话间切换。',
@@ -134,6 +139,10 @@
           'page.promptsBrief': '为每个工作区保存可复用的提示词。',
           'page.jobStopBrief': '停止后台任务时顺手填写停止原因。',
           'page.updateBrief': '为第三方插件提供安装入口。',
+          'page.themeTitle': '系统亮暗模式切换',
+          'page.themeBrief': '在侧边栏点一下图标，在亮色与暗色之间切换。',
+          'page.themeDesc': '在左侧边栏的品牌行加入一个主题切换按钮：点击即在亮色和暗色之间切换，图标随当前配色显示（暗色显示太阳，亮色显示月亮）。主题偏好交给 DSH 自身的主题服务保存，与系统设置里的「外观」保持一致。',
+          'page.themeHow': '启用本功能后，左侧边栏顶部品牌名旁会出现一个太阳/月亮图标，点击即可切换亮暗模式；关闭本功能后按钮消失，主题设置仍由 DSH 管理。',
           'theme.toLight': '切换到亮色模式',
           'theme.toDark': '切换到暗色模式',
           'page.actions': '可用操作',
@@ -543,11 +552,16 @@
           'page.subtitle': 'A little boost for DeepSeek Harness.',
           'page.featureTitle': 'Trajectory context menu',
           'page.featureDesc': 'Right-click any trajectory record to copy it, quote it, open its inspector, copy a step reference, or fork the session at that point.',
+          'page.featureHow1': 'Open a session and switch to the Trajectory view.',
+          'page.featureHow2': 'Right-click a record row; right-click empty space for session actions.',
+          'page.featureHow3': 'Use ↑ / ↓ to move, Enter to run, Esc to close.',
           'page.enabled': 'Enabled',
           'page.disabled': 'Disabled',
           'page.details': 'Details',
           'page.more': 'More',
           'page.collapse': 'Hide',
+          'page.sectionDesc': 'Description',
+          'page.sectionHow': 'How to use',
           'page.featureBrief': 'Right-click a trajectory record to copy, quote, inspect, or fork it.',
           'page.launcherBrief': 'Turn sidebar panel buttons into a draggable, sortable icon grid.',
           'page.sessionSwitchBrief': 'Click the session title to switch between running sessions.',
@@ -561,6 +575,10 @@
           'page.promptsBrief': 'Save reusable prompts per workspace.',
           'page.jobStopBrief': 'Leave a reason when stopping a background job.',
           'page.updateBrief': 'Add an install entry to third-party plugins.',
+          'page.themeTitle': 'Light/dark mode switch',
+          'page.themeBrief': 'Toggle light and dark mode from a sidebar button.',
+          'page.themeDesc': 'Adds a theme toggle button to the sidebar brand row: one click flips between light and dark, with the icon following the active palette (sun in dark mode, moon in light mode). The preference is persisted by DSH\'s own theme service, in sync with the Appearance setting.',
+          'page.themeHow': 'Once enabled, a sun/moon icon appears next to the brand name at the top of the left sidebar; click it to switch palettes. Turning the feature off removes the button; theme preferences remain managed by DSH.',
           'theme.toLight': 'Switch to light mode',
           'theme.toDark': 'Switch to dark mode',
           'page.actions': 'What you can do',
@@ -1001,6 +1019,7 @@
         update: true,
         locateSession: true,
         scrollToTop: true,
+        themeToggle: true,
         contentRendering: true,
         dualSend: false,
         workspacePrompts: true,
@@ -1028,6 +1047,7 @@
               update: parsed.update !== false,
               locateSession: parsed.locateSession !== false,
               scrollToTop: parsed.scrollToTop !== false,
+              themeToggle: parsed.themeToggle !== false,
               contentRendering: parsed.contentRendering !== false,
               dualSend: parsed.dualSend === true,
               workspacePrompts: parsed.workspacePrompts !== false,
@@ -4241,9 +4261,6 @@ nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid]:hover [cl
 .dsh-powerup-card-detail{margin-top:12px;padding-top:4px}
 .dsh-powerup-card-foot{display:flex;align-items:center;gap:8px;margin-top:12px}
 .dsh-powerup-how-card .dsh-powerup-section-title{margin-bottom:10px}
-.dsh-powerup-detail-btn{flex:none;padding:3px 9px;border:.5px solid var(--dsw-alias-border-l2);border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:18px;cursor:pointer;white-space:nowrap}
-.dsh-powerup-detail-btn:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}
-.dsh-powerup-detail-btn:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 .dsh-powerup-fold-btn{flex:none;display:inline-flex;align-items:center;gap:5px;padding:3px 9px 3px 7px;border:.5px solid var(--dsw-alias-border-l2);border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:18px;cursor:pointer;white-space:nowrap}
 .dsh-powerup-fold-btn:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}
 .dsh-powerup-fold-btn.on{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
@@ -4259,7 +4276,15 @@ nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid]:hover [cl
 .dsh-powerup-card-copy{min-width:0;flex:1 1 auto}
 .dsh-powerup-card-copy h2{margin:0;font-size:14px;line-height:1.35;font-weight:650}
 .dsh-powerup-card-copy p{margin:4px 0 0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.55}
-.dsh-powerup-switch{flex:none;display:inline-flex;align-items:center;gap:7px;padding:3px 4px 3px 6px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:18px;cursor:pointer;white-space:nowrap}
+.dsh-powerup-card-brief-row{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
+.dsh-powerup-card-brief-row p{flex:1 1 auto;min-width:0}
+.dsh-powerup-detail-link{flex:none;padding:0;border:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;line-height:18px;cursor:pointer;white-space:nowrap;text-decoration:underline;text-underline-offset:2px}
+.dsh-powerup-detail-link:hover{color:var(--dsw-alias-brand-primary-hover,var(--dsw-alias-brand-primary));text-decoration-thickness:2px}
+.dsh-powerup-detail-link:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.dsh-powerup-detail-section{margin-bottom:14px}
+.dsh-powerup-detail-section:last-child{margin-bottom:0}
+.dsh-powerup-detail-section-title{margin:0 0 6px;color:var(--dsw-alias-label-tertiary);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.dsh-powerup-switch{flex:none;display:inline-flex;align-items:center;justify-content:center;padding:3px 4px 3px 6px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:18px;cursor:pointer;white-space:nowrap}
 .dsh-powerup-switch:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}
 .dsh-powerup-switch:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 .dsh-powerup-switch-track{position:relative;display:inline-block;flex:none;width:32px;height:17px;border-radius:999px;background:var(--dsw-alias-border-l3);transition:background .14s ease}
@@ -4451,7 +4476,7 @@ nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid]:hover [cl
 .dsh-powerup-update-quick-note-title{display:flex;align-items:center;gap:6px;color:var(--dsw-alias-state-warn-label);font-size:12px;line-height:17px;font-weight:500}
 .dsh-powerup-update-quick-note .dsh-powerup-update-note{color:var(--dsw-alias-label-secondary)}
 .dsh-powerup-update-close:focus-visible,.dsh-powerup-update-toggle:focus-visible,.dsh-powerup-update-version:focus-visible,.dsh-powerup-update-select-trigger:focus-visible,.dsh-powerup-update-option:focus-visible,.dsh-powerup-update-primary:focus-visible,.dsh-powerup-update-ghost:focus-visible,.dsh-powerup-update-quick:focus-visible,.dsh-powerup-update-button:focus-visible,.dsh-powerup-restart-action:focus-visible,.dsh-powerup-update-default:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
-@media (max-width:680px){.dsh-powerup-page{padding:20px 16px 42px}.dsh-powerup-actions{grid-template-columns:minmax(0,1fr)}.dsh-powerup-hero-art{width:54px;height:54px}.dsh-powerup-hero h1{font-size:19px}.dsh-powerup-card-head{flex-wrap:wrap}.dsh-powerup-detail-btn{margin-left:auto}.dsh-powerup-update-mask{padding:12px}.dsh-powerup-update-dialog{max-height:calc(100dvh - 24px)}.dsh-powerup-update-head{padding:18px 12px 10px 18px}.dsh-powerup-update-body{padding:0 18px 4px}.dsh-powerup-update-foot{padding:14px 18px 18px}}
+@media (max-width:680px){.dsh-powerup-page{padding:20px 16px 42px}.dsh-powerup-actions{grid-template-columns:minmax(0,1fr)}.dsh-powerup-hero-art{width:54px;height:54px}.dsh-powerup-hero h1{font-size:19px}.dsh-powerup-card-head{flex-wrap:wrap}.dsh-powerup-card-brief-row{gap:6px}.dsh-powerup-update-mask{padding:12px}.dsh-powerup-update-dialog{max-height:calc(100dvh - 24px)}.dsh-powerup-update-head{padding:18px 12px 10px 18px}.dsh-powerup-update-body{padding:0 18px 4px}.dsh-powerup-update-foot{padding:14px 18px 18px}}
 `;
 
       const SESSION_SWITCH_CSS = `
@@ -5960,17 +5985,19 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
        * showing a sun glyph in dark mode (click to go light) and a moon glyph in
        * light mode (click to go dark). Falls back to `prefers-color-scheme` via
        * the active theme's colorScheme when the preference is `system`.
-       * @param {{getTheme?: Function, setTheme?: Function, t?: Function}} deps
+       * @param {{getTheme?: Function, setTheme?: Function, t?: Function, isEnabled?: Function}} deps
        */
       function createThemeToggleCore(deps) {
         const options = deps ?? {};
         const getTheme = typeof options.getTheme === 'function' ? options.getTheme : () => undefined;
         const setTheme = typeof options.setTheme === 'function' ? options.setTheme : () => {};
         const t = typeof options.t === 'function' ? options.t : (key) => key;
+        const isEnabled = typeof options.isEnabled === 'function' ? options.isEnabled : () => true;
 
         let button = null;
         let observer = null;
         let started = false;
+        let renderedMode = null;
 
         const SUN_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M12.8 3.2l-1.1 1.1M4.3 11.7l-1.1 1.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
         const MOON_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
@@ -6003,18 +6030,26 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         function refresh() {
           if (button === null) return;
           const dark = isDark();
+          const mode = dark ? 'dark' : 'light';
+          const label = dark ? t('theme.toLight') : t('theme.toDark');
+          // The button lives inside the subtree watched by our MutationObserver.
+          // Rewriting innerHTML on every callback would trigger another mutation
+          // and spin the renderer forever, so only write when state actually changed.
+          if (renderedMode === mode && button.getAttribute('aria-label') === label) return;
+          renderedMode = mode;
           button.innerHTML = dark ? SUN_ICON : MOON_ICON;
-          button.setAttribute('aria-label', dark ? t('theme.toLight') : t('theme.toDark'));
-          button.setAttribute('title', dark ? t('theme.toLight') : t('theme.toDark'));
+          button.setAttribute('aria-label', label);
+          button.setAttribute('title', label);
         }
 
         function ensureButton() {
           const host = brandRow();
-          if (host === null) {
-            if (button !== null) { button.remove(); button = null; }
+          if (host === null || !isEnabled()) {
+            if (button !== null) { button.remove(); button = null; renderedMode = null; }
             return;
           }
           if (button !== null && button.isConnected === true) { refresh(); return; }
+          renderedMode = null;
           button = document.createElement('button');
           button.type = 'button';
           button.className = 'dsh-powerup-theme-toggle';
@@ -6031,6 +6066,10 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
 
         function sync() {
           if (!started) return;
+          if (!isEnabled()) {
+            if (button !== null) { button.remove(); button = null; renderedMode = null; }
+            return;
+          }
           ensureButton();
         }
 
@@ -6050,6 +6089,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           observer = null;
           if (button !== null) button.remove();
           button = null;
+          renderedMode = null;
         }
 
         return { start, stop, sync, isDark };
@@ -6060,27 +6100,44 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
        * @param {object} ctx client plugin context
        */
       function installThemeToggle(ctx) {
-        const theme = (() => {
-          try { return ctx.get('theme'); } catch { return undefined; }
-        })();
-        const core = createThemeToggleCore({
-          t: (key, params) => translateCurrent(key, params),
-          getTheme: () => {
-            try { return theme && typeof theme.getTheme === 'function' ? theme.getTheme() : undefined; } catch { return undefined; }
-          },
-          setTheme: (id) => {
-            try { if (theme && typeof theme.setTheme === 'function') theme.setTheme(id); } catch { /* ignore */ }
-          },
-        });
-        ctx.effect(() => {
-          core.start();
-          const off = typeof ctx?.on === 'function' ? ctx.on('theme/change', () => core.sync()) : null;
-          return () => {
-            if (typeof off === 'function') off();
-            core.stop();
-          };
-        }, 'dsh-powerup: theme toggle');
-        return core;
+        const install = (scope) => {
+          const theme = (() => {
+            try { return scope.get('theme'); } catch { return undefined; }
+          })();
+          if (theme === undefined || typeof theme.getTheme !== 'function') return null;
+          const core = createThemeToggleCore({
+            t: (key, params) => translateCurrent(key, params),
+            isEnabled: () => getSettings().themeToggle !== false,
+            getTheme: () => {
+              try { return theme.getTheme(); } catch { return undefined; }
+            },
+            setTheme: (id) => {
+              try { if (typeof theme.setTheme === 'function') theme.setTheme(id); } catch { /* ignore */ }
+            },
+          });
+          scope.effect(() => {
+            core.start();
+            const off = typeof scope.on === 'function' ? scope.on('theme/change', () => core.sync()) : null;
+            const offSettings = subscribeSettings(() => core.sync());
+            return () => {
+              if (typeof off === 'function') off();
+              offSettings();
+              core.stop();
+            };
+          }, 'dsh-powerup: theme toggle');
+          return core;
+        };
+        // The theme service is provided by another UI plugin and may arrive
+        // after ours on a cold start, so wait for it instead of sampling once.
+        if (typeof ctx?.inject === 'function') {
+          try {
+            ctx.inject(['theme'], (scope) => { install(scope); });
+          } catch (error) {
+            console.warn('[dsh-powerup] theme toggle registration failed:', error?.message ?? error);
+          }
+          return null;
+        }
+        return install(ctx);
       }
 
       /**
@@ -11002,7 +11059,8 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       // ------------------------------------------------------------------
       /**
        * A feature card's full detail modal: icon + title + full description,
-       * the "how to use" text, and any sub-options (settings) the card carries.
+       * the "how to use" tutorial, and any sub-options (settings) the card carries.
+       * Description and tutorial are shown as two titled sections.
        */
       function FeatureDetailModal({ card, t, onClose }) {
         const [closing, setClosing] = useState(false);
@@ -11024,6 +11082,11 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           return () => document.removeEventListener('keydown', onKey, true);
         }, [closing]);
         const Icon = card.iconComp;
+        const howParts = Array.isArray(card.howParts)
+          ? card.howParts.filter((part) => typeof part === 'string' && part !== '')
+          : [];
+        const howText = card.howKey !== undefined ? t(card.howKey) : '';
+        const steps = howParts.length > 0 ? howParts : (howText !== '' ? [howText] : []);
         return renderInBody(h('div', {
           className: 'dsh-powerup-prompt-modal-mask' + (closing ? ' is-closing' : ''),
           role: 'presentation',
@@ -11050,8 +11113,25 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
               }, '\u00d7'),
             ),
             h('div', { className: 'dsh-powerup-prompt-modal-body' },
-              card.descKey !== undefined ? h('p', { className: 'dsh-powerup-detail-modal-desc' }, t(card.descKey)) : null,
-              card.howKey !== undefined ? h('p', { className: 'dsh-powerup-card-how' }, t(card.howKey)) : null,
+              card.descKey !== undefined
+                ? h('section', { className: 'dsh-powerup-detail-section' },
+                  h('h3', { className: 'dsh-powerup-detail-section-title' }, t('page.sectionDesc')),
+                  h('p', { className: 'dsh-powerup-detail-modal-desc' }, t(card.descKey)),
+                )
+                : null,
+              steps.length > 0
+                ? h('section', { className: 'dsh-powerup-detail-section' },
+                  h('h3', { className: 'dsh-powerup-detail-section-title' }, t('page.sectionHow')),
+                  steps.length === 1
+                    ? h('p', { className: 'dsh-powerup-card-how' }, steps[0])
+                    : h('ol', { className: 'dsh-powerup-steps' },
+                      steps.map((step, index) => h('li', { key: index, className: 'dsh-powerup-step' },
+                        h('span', { className: 'dsh-powerup-step-num' }, String(index + 1)),
+                        h('span', null, step),
+                      )),
+                    ),
+                )
+                : null,
               card.detail ?? null,
             ),
           ),
@@ -11102,14 +11182,18 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             h('span', { className: 'dsh-powerup-switch-track' },
               h('span', { className: 'dsh-powerup-switch-thumb' }),
             ),
-            h('span', null, checked ? t('page.enabled') : t('page.disabled')),
           );
         };
 
-        /** One uniform feature card: icon + title + one-line brief, an enable switch, a fold/unfold button for sub-options, and a Details button that opens a modal. */
-        const featureCard = (key, iconComp, titleKey, briefKey, howKey, detail, descKey) => {
+        /**
+         * One uniform feature card: icon + title + a one-line brief with a
+         * Details link and enable switch on its right (aligned with each other),
+         * and a fold/unfold button on the card-foot row for sub-options.
+         * opts: { descKey, howKey, howParts, detailAsDetails }
+         */
+        const featureCard = (key, iconComp, titleKey, briefKey, opts = {}) => {
+          const { howKey, howParts, detail, descKey, detailAsDetails } = opts;
           const hasSub = detail !== undefined && detail !== null;
-          const hasHow = howKey !== undefined;
           const expanded = expandedCards.has(key);
           const toggleExpanded = () => {
             const next = new Set(expandedCards);
@@ -11117,7 +11201,8 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             else next.add(key);
             setExpandedCards(next);
           };
-          const openDetail = () => setDetailCard({ key, iconComp, titleKey, descKey, howKey, detail });
+          const hasDetail = descKey !== undefined || howKey !== undefined || Array.isArray(howParts);
+          const openDetail = () => setDetailCard({ key, iconComp, titleKey, descKey, howKey, howParts, detail });
           return h('section', {
             key,
             className: 'dsh-powerup-card' + (settings[key] === false ? ' is-off' : ''),
@@ -11126,17 +11211,21 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
               h('div', { className: 'dsh-powerup-card-icon' }, h(iconComp, { size: 18 })),
               h('div', { className: 'dsh-powerup-card-copy' },
                 h('h2', null, t(titleKey)),
-                h('p', null, t(briefKey)),
+                h('div', { className: 'dsh-powerup-card-brief-row' },
+                  h('p', null, t(briefKey)),
+                  hasDetail
+                    ? h('button', {
+                      type: 'button',
+                      className: 'dsh-powerup-detail-link',
+                      onClick: openDetail,
+                    }, t('page.details'))
+                    : null,
+                  toggle(key, t(titleKey)),
+                ),
               ),
-              toggle(key, t(titleKey)),
             ),
-            hasSub
+            hasSub && !detailAsDetails
               ? h('div', { className: 'dsh-powerup-card-foot' },
-                hasHow ? h('button', {
-                  type: 'button',
-                  className: 'dsh-powerup-detail-btn',
-                  onClick: openDetail,
-                }, t('page.details')) : null,
                 h('button', {
                   type: 'button',
                   className: 'dsh-powerup-fold-btn' + (expanded ? ' on' : ''),
@@ -11147,7 +11236,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
                   h('span', null, t(expanded ? 'page.collapse' : 'page.more'))),
               )
               : null,
-            hasSub && expanded
+            hasSub && !detailAsDetails && expanded
               ? h('div', { className: 'dsh-powerup-card-body' }, detail)
               : null,
           );
@@ -11238,34 +11327,46 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         );
 
         const featuresContent = h('div', null,
-          featureCard('contextMenu', PowerUpLineIcon, 'page.featureTitle', 'page.featureBrief', undefined, actionsDetail),
-          featureCard('launcher', LauncherIcon, 'page.launcherTitle', 'page.launcherBrief', undefined,
-            h('div', { className: 'dsh-powerup-card-detail' },
+          featureCard('contextMenu', PowerUpLineIcon, 'page.featureTitle', 'page.featureBrief', {
+            descKey: 'page.featureDesc',
+            howParts: [t('page.featureHow1'), t('page.featureHow2'), t('page.featureHow3')],
+            detail: actionsDetail,
+            detailAsDetails: true,
+          }),
+          featureCard('themeToggle', QuickIcon, 'page.themeTitle', 'page.themeBrief', {
+            descKey: 'page.themeDesc',
+            howKey: 'page.themeHow',
+          }),
+          featureCard('launcher', LauncherIcon, 'page.launcherTitle', 'page.launcherBrief', {
+            descKey: 'page.launcherDesc',
+            detail: h('div', { className: 'dsh-powerup-card-detail' },
               settingRow('launcher', settings.launcher !== false, t('page.launcherToggle'), t('page.launcherToggleHint')),
             ),
-          ),
-          featureCard('sessionSwitch', QuickIcon, 'page.sessionSwitchTitle', 'page.sessionSwitchBrief', 'page.sessionSwitchHow', undefined, 'page.sessionSwitchDesc'),
-          featureCard('locateSession', LocateIcon, 'page.locateTitle', 'page.locateBrief', 'page.locateHow', undefined, 'page.locateDesc'),
-          featureCard('scrollToTop', ScrollTopIcon, 'page.scrollToTopTitle', 'page.scrollToTopBrief', 'page.scrollToTopHow', undefined, 'page.scrollToTopDesc'),
-          featureCard('contentRendering', PowerUpLineIcon, 'page.renderingTitle', 'page.renderingBrief', 'page.renderingHow', undefined, 'page.renderingDesc'),
-          featureCard('dualSend', LauncherIcon, 'page.dualSendTitle', 'page.dualSendBrief', 'page.dualSendHow', undefined, 'page.dualSendDesc'),
-          featureCard('quickReplies', TagIcon, 'page.quickRepliesTitle', 'page.quickRepliesBrief', 'page.quickRepliesHow', undefined, 'page.quickRepliesDesc'),
-          featureCard('taskProgress', ProgressIcon, 'page.taskProgressTitle', 'page.taskProgressBrief', 'page.taskProgressHow',
-            h('div', { className: 'dsh-powerup-card-detail' },
+          }),
+          featureCard('sessionSwitch', QuickIcon, 'page.sessionSwitchTitle', 'page.sessionSwitchBrief', { howKey: 'page.sessionSwitchHow', descKey: 'page.sessionSwitchDesc' }),
+          featureCard('locateSession', LocateIcon, 'page.locateTitle', 'page.locateBrief', { howKey: 'page.locateHow', descKey: 'page.locateDesc' }),
+          featureCard('scrollToTop', ScrollTopIcon, 'page.scrollToTopTitle', 'page.scrollToTopBrief', { howKey: 'page.scrollToTopHow', descKey: 'page.scrollToTopDesc' }),
+          featureCard('contentRendering', PowerUpLineIcon, 'page.renderingTitle', 'page.renderingBrief', { howKey: 'page.renderingHow', descKey: 'page.renderingDesc' }),
+          featureCard('dualSend', LauncherIcon, 'page.dualSendTitle', 'page.dualSendBrief', { howKey: 'page.dualSendHow', descKey: 'page.dualSendDesc' }),
+          featureCard('quickReplies', TagIcon, 'page.quickRepliesTitle', 'page.quickRepliesBrief', { howKey: 'page.quickRepliesHow', descKey: 'page.quickRepliesDesc' }),
+          featureCard('taskProgress', ProgressIcon, 'page.taskProgressTitle', 'page.taskProgressBrief', {
+            howKey: 'page.taskProgressHow',
+            descKey: 'page.taskProgressDesc',
+            detail: h('div', { className: 'dsh-powerup-card-detail' },
               numberRow('taskProgressCooldown', settings.taskProgressCooldown, t('page.taskProgressCooldown'), t('page.taskProgressCooldownHint')),
             ),
-            'page.taskProgressDesc',
-          ),
-          featureCard('directAsk', TagIcon, 'page.directAskTitle', 'page.directAskBrief', 'page.directAskHow',
-            h('div', { className: 'dsh-powerup-card-detail' },
+          }),
+          featureCard('directAsk', TagIcon, 'page.directAskTitle', 'page.directAskBrief', {
+            howKey: 'page.directAskHow',
+            descKey: 'page.directAskDesc',
+            detail: h('div', { className: 'dsh-powerup-card-detail' },
               settingRow('directAsk', settings.directAsk !== false, t('page.directAskToggle'), t('page.directAskToggleHint')),
               settingRow('directAskAutoTitle', settings.directAskAutoTitle === true, t('page.directAskAutoTitle'), t('page.directAskAutoTitleHint')),
             ),
-            'page.directAskDesc',
-          ),
-          featureCard('workspacePrompts', TagIcon, 'page.promptsTitle', 'page.promptsBrief', 'page.promptsHow', undefined, 'page.promptsDesc'),
-          featureCard('jobStop', StopIcon, 'page.jobStopTitle', 'page.jobStopBrief', 'page.jobStopHow', undefined, 'page.jobStopDesc'),
-          featureCard('update', UpdateIcon, 'page.updateTitle', 'page.updateBrief', 'page.updateHow', oneClickDetail, 'page.updateDesc'),
+          }),
+          featureCard('workspacePrompts', TagIcon, 'page.promptsTitle', 'page.promptsBrief', { howKey: 'page.promptsHow', descKey: 'page.promptsDesc' }),
+          featureCard('jobStop', StopIcon, 'page.jobStopTitle', 'page.jobStopBrief', { howKey: 'page.jobStopHow', descKey: 'page.jobStopDesc' }),
+          featureCard('update', UpdateIcon, 'page.updateTitle', 'page.updateBrief', { howKey: 'page.updateHow', descKey: 'page.updateDesc', detail: oneClickDetail }),
         );
 
         return h('div', { className: 'dsh-powerup-page' },
@@ -12648,6 +12749,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           QuickIcon,
           PowerUpBridge,
           PowerUpPage,
+          FeatureDetailModal,
           PowerUpOverlay,
           PluginUpdateOverlay,
           JobStopOverlay,
@@ -12708,4 +12810,3 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
     },
   });
 })();
-

@@ -202,6 +202,7 @@ const ctx = {
         if (name === 'remote.pluginManager') return pluginManager;
         if (name === 'remote') return remote;
         if (name === 'jobs') return fakeJobs;
+        if (name === 'theme') return undefined;
         return ctx.get(name);
       },
       effect(fn, label) {
@@ -264,8 +265,29 @@ resetHooks();
 const page = moduleExports.__test.PowerUpPage({ ctx });
 assert.equal(page.type, 'div');
 assert.ok(JSON.stringify(page).includes('dsh-powerup-hero'));
-assert.ok(JSON.stringify(page).includes('dsh-powerup-detail-btn'), 'cards carry a details button');
+assert.ok(JSON.stringify(page).includes('dsh-powerup-detail-link'), 'cards carry a details link');
+assert.ok(JSON.stringify(page).includes('系统亮暗模式切换'), 'the light/dark toggle has a feature card');
 assert.ok(!JSON.stringify(page).includes('dsh-powerup-card-detail'), 'detail rows stay folded until expanded');
+
+// The detail modal renders two titled sections: description and tutorial.
+resetHooks();
+const detailModal = moduleExports.__test.FeatureDetailModal({
+  card: {
+    iconComp: moduleExports.__test.PowerUpLineIcon,
+    titleKey: 'page.featureTitle',
+    descKey: 'page.featureDesc',
+    howParts: ['one', 'two'],
+  },
+  t: (key) => moduleExports.__test.DICT.zh[key] ?? key,
+  onClose() {},
+});
+const detailJson = JSON.stringify(detailModal);
+assert.ok(detailJson.includes('具体描述'), 'detail modal has a 具体描述 section');
+assert.ok(detailJson.includes('使用教程'), 'detail modal has a 使用教程 section');
+assert.ok(detailJson.includes('dsh-powerup-step-num'), 'tutorial parts render as numbered steps');
+
+// The theme service is a late-provided dependency: wait for it on cold start.
+assert.ok(/ctx\.inject\(\['theme'\], \(scope\) => \{ install\(scope\); \}\)/u.test(source), 'theme toggle waits for the late theme service');
 
 // Overlay renders nothing until a context menu opens, but the component body
 // must be valid in the root overlay slot.
@@ -1310,6 +1332,53 @@ assert.ok(JSON.stringify(scrollTopTree).includes('currentColor'), 'the back-to-t
 // ---------------------------------------------------------------------------
 // Plugin update helpers
 // ---------------------------------------------------------------------------
+
+// Theme toggle: respects the feature switch and flips the preferred palette.
+{
+  const brandRow = { children: [], appendChild(child) { this.children.push(child); child.isConnected = true; } };
+  const savedQuerySelector = globalThis.document.querySelector;
+  const savedCreate = globalThis.document.createElement;
+  const savedObserver = globalThis.MutationObserver;
+  globalThis.document.querySelector = (sel) => sel === '[class*="logoRow"]' ? brandRow : null;
+  let created = null;
+  globalThis.document.createElement = () => {
+    created = {
+      style: {}, attributes: {}, isConnected: false,
+      setAttribute(n, v) { this.attributes[n] = v; },
+      getAttribute(n) { return this.attributes[n] ?? null; },
+      addEventListener(type, listener) { this._listener = listener; },
+      remove() { this.isConnected = false; brandRow.children = brandRow.children.filter((c) => c !== this); },
+    };
+    return created;
+  };
+  globalThis.MutationObserver = undefined;
+  let enabled = false;
+  let theme = { preference: 'system', active: { colorScheme: 'light' } };
+  let lastSet = null;
+  const core = switcher.createThemeToggleCore({
+    t: (key) => key,
+    isEnabled: () => enabled,
+    getTheme: () => theme,
+    setTheme: (id) => { lastSet = id; theme = { preference: id, active: { colorScheme: id } }; },
+  });
+  core.start();
+  assert.equal(brandRow.children.length, 0, 'the theme button stays hidden while the feature is disabled');
+  enabled = true;
+  core.sync();
+  assert.equal(brandRow.children.length, 1, 'enabling the feature injects the sidebar button');
+  created._listener({ preventDefault() {}, stopPropagation() {} });
+  assert.equal(lastSet, 'dark', 'a click in light mode switches to dark');
+  created._listener({ preventDefault() {}, stopPropagation() {} });
+  assert.equal(lastSet, 'light', 'a click in dark mode switches back to light');
+  enabled = false;
+  core.sync();
+  assert.equal(brandRow.children.length, 0, 'disabling the feature removes the sidebar button');
+  core.stop();
+  globalThis.document.querySelector = savedQuerySelector;
+  globalThis.document.createElement = savedCreate;
+  globalThis.MutationObserver = savedObserver;
+}
+
 const update = moduleExports.__test;
 
 assert.ok(/[.]dsh-powerup-prompt-new\{[^}]*white-space:nowrap/u.test(update.PROMPTS_CSS), 'the new-requirement button does not wrap its label');
@@ -1375,7 +1444,7 @@ assert.ok(/'dsh-powerup-prompt-new dsh-powerup-req-create'[\s\S]{0,200}'progress
 // switches) wins. The legacy `enabled` flag migrates to `contextMenu`.
 const ALL_ON_SETTINGS = {
   contextMenu: true, launcher: true, sessionSwitch: true, jobStop: true,
-  update: true, locateSession: true, scrollToTop: true, contentRendering: true, dualSend: false, workspacePrompts: true,
+  update: true, locateSession: true, scrollToTop: true, themeToggle: true, contentRendering: true, dualSend: false, workspacePrompts: true,
   taskProgress: true, taskProgressCooldown: 5, quickReplies: true, directAsk: true, directAskAutoTitle: false, oneClickEnable: true, oneClickRestart: true,
 };
 const savedGetItem = globalThis.localStorage.getItem;
@@ -1385,12 +1454,12 @@ globalThis.localStorage.getItem = () => '{"enabled":false}';
 assert.deepEqual(update.readSettings(), { ...ALL_ON_SETTINGS, contextMenu: false }, 'the legacy enabled flag migrates to contextMenu');
 globalThis.localStorage.getItem = () => JSON.stringify({
   contextMenu: false, launcher: false, sessionSwitch: false, jobStop: false,
-  update: false, locateSession: false, scrollToTop: false, contentRendering: false, dualSend: true, workspacePrompts: false,
+  update: false, locateSession: false, scrollToTop: false, themeToggle: false, contentRendering: false, dualSend: true, workspacePrompts: false,
   taskProgress: false, quickReplies: false, directAsk: false, directAskAutoTitle: true, oneClickEnable: false, oneClickRestart: false,
 });
 assert.deepEqual(update.readSettings(), {
   contextMenu: false, launcher: false, sessionSwitch: false, jobStop: false,
-  update: false, locateSession: false, scrollToTop: false, contentRendering: false, dualSend: true, workspacePrompts: false,
+  update: false, locateSession: false, scrollToTop: false, themeToggle: false, contentRendering: false, dualSend: true, workspacePrompts: false,
   taskProgress: false, taskProgressCooldown: 5, quickReplies: false, directAsk: false, directAskAutoTitle: true, oneClickEnable: false, oneClickRestart: false,
 });
 globalThis.localStorage.getItem = savedGetItem;
@@ -2324,7 +2393,7 @@ const removeFailureResult = await host.__test.performSelfUpdate(
 assert.equal(removeFailureResult.ok, false);
 assert.equal(removeFailureResult.rolledBack, false);
 assert.equal(removeFailureResult.rollbackError, undefined);
-assert.equal(host.__test.SELF_VERSION, '0.19.13');
+assert.equal(host.__test.SELF_VERSION, '0.19.14');
 
 const installFailSpecs = [];
 const installFailManager = {
@@ -2418,4 +2487,3 @@ assert.ok(iconSvg.includes('viewBox="0 0 256 256"'));
 assert.ok(!iconSvg.includes('<script'));
 
 console.log('smoke ok: 7 slots, icons, page, overlays, job stop reason, prompt store, install flow, bridge, helpers, theme tokens, manifest, host routes');
-
