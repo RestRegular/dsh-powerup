@@ -75,6 +75,8 @@
           dissolveGroupOrder,
           createLauncherCore,
           installLauncher,
+          launcherInstallBridge,
+          launcherMenuEntries,
           PowerUpLineIcon,
           LauncherIcon,
           UpdateIcon,

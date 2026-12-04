@@ -5,6 +5,8 @@
       const DEFAULT_SETTINGS = {
         contextMenu: true,
         launcher: true,
+        launcherContextMenu: false,
+        launcherMenuInstall: false,
         sessionSwitch: true,
         jobStop: true,
         update: true,
@@ -34,6 +36,9 @@
             return {
               contextMenu,
               launcher: parsed.launcher !== false,
+              launcherContextMenu: parsed.launcherContextMenu === true,
+              // A stored install entry with the menu off cannot open; normalize it off.
+              launcherMenuInstall: parsed.launcherContextMenu === true && parsed.launcherMenuInstall === true,
               sessionSwitch: parsed.sessionSwitch !== false,
               jobStop: parsed.jobStop !== false,
               update: parsed.update !== false,
@@ -71,6 +76,12 @@
 
       function setSettings(patch) {
         settingsValue = { ...settingsValue, ...patch };
+        // Coupled sub-features: disabling the launcher right-click menu also
+        // disables every entry contributed to it (the install entry), since a
+        // menu that never opens cannot host them.
+        if (settingsValue.launcherContextMenu === false && settingsValue.launcherMenuInstall === true) {
+          settingsValue.launcherMenuInstall = false;
+        }
         try {
           localStorage.setItem(SETTINGS_KEY, JSON.stringify(settingsValue));
         } catch {

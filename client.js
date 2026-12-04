@@ -98,7 +98,7 @@
       const requirementCreateDraft = { workspaceId: null, title: '', text: '', scope: 'current' };
       /** Fallback bucket when the hero cannot resolve an owning workspace yet. */
       const UNSCOPED_WORKSPACE = '__unscoped__';
-      const VERSION = '0.19.18';
+      const VERSION = '0.19.19';
       const MENU_GAP = 8;
       const MENU_WIDTH = 248;
       /** Reference scheme understood by the Host's `powerup_step_read` tool. */
@@ -222,6 +222,14 @@
           'send.interruptHint': '立即打断并发送（Ctrl+Shift+Enter）',
           'send.empty': '输入为空',
           'launcher.groupDefault': '分组',
+          'launcher.menuTitle': '启动器操作',
+          'launcher.menuInstall': '安装插件',
+          'launcher.menuInstallHint': '打开插件安装面板',
+          'launcher.menuInstallUnavailable': '插件安装面板尚未加载，请先打开插件页面一次',
+          'launcher.contextMenuLabel': '右键操作菜单',
+          'launcher.contextMenuHint': '右键侧边栏启动器打开操作菜单，默认为空',
+          'launcher.menuInstallLabel': '菜单加「安装插件」入口',
+          'launcher.menuInstallEntryHint': '在操作菜单中加入插件安装面板入口，需先启用右键操作菜单',
           'launcher.count': '{count} 个面板',
           'launcher.renameHint': '点击重命名',
           'launcher.dissolve': '解散分组',
@@ -326,6 +334,11 @@
           'update.registryCustom': '自定义地址',
           'update.registryFrom': '版本列表来自 {registry}',
           'update.start': '开始安装',
+          'update.installNewIntro': '输入要安装的插件包名或安装地址（支持 name@version、npm 包名或 git 链接），安装后插件保持停用，可在插件页手动启用。',
+          'update.installNewSpecLabel': '安装地址',
+          'update.installNewSpecPlaceholder': '例如 @scope/pkg、@scope/pkg@1.2.3 或 git+https://…',
+          'update.installNewStart': '安装',
+          'update.installNewNoSpec': '请输入要安装的插件包名或地址',
           'update.cancel': '取消',
           'update.close': '关闭',
           'update.step.checking': '正在校验版本…',
@@ -657,6 +670,14 @@
           'send.interruptHint': 'Interrupt and send now (Ctrl+Shift+Enter)',
           'send.empty': 'Empty input',
           'launcher.groupDefault': 'Group',
+          'launcher.menuTitle': 'Launcher actions',
+          'launcher.menuInstall': 'Install plugin',
+          'launcher.menuInstallHint': 'Open the plugin install panel',
+          'launcher.menuInstallUnavailable': 'The install panel is not loaded yet; open the Plugins page once first',
+          'launcher.contextMenuLabel': 'Right-click action menu',
+          'launcher.contextMenuHint': 'Right-click the sidebar launcher to open an action menu (empty by default)',
+          'launcher.menuInstallLabel': 'Add an "Install plugin" entry',
+          'launcher.menuInstallEntryHint': 'Adds the plugin install panel to the action menu; requires the right-click action menu',
           'launcher.count': '{count} panels',
           'launcher.renameHint': 'Click to rename',
           'launcher.dissolve': 'Ungroup',
@@ -761,6 +782,11 @@
           'update.registryCustom': 'Custom address',
           'update.registryFrom': 'Versions came from {registry}',
           'update.start': 'Install',
+          'update.installNewIntro': 'Enter the package name or install spec of a plugin to install (name@version, an npm name, or a git URL). The plugin installs disabled; enable it on the Plugins page.',
+          'update.installNewSpecLabel': 'Install spec',
+          'update.installNewSpecPlaceholder': 'e.g. @scope/pkg, @scope/pkg@1.2.3, or git+https://…',
+          'update.installNewStart': 'Install',
+          'update.installNewNoSpec': 'Enter a package name or install spec first',
           'update.cancel': 'Cancel',
           'update.close': 'Close',
           'update.step.checking': 'Checking the version…',
@@ -1022,6 +1048,8 @@
       const DEFAULT_SETTINGS = {
         contextMenu: true,
         launcher: true,
+        launcherContextMenu: false,
+        launcherMenuInstall: false,
         sessionSwitch: true,
         jobStop: true,
         update: true,
@@ -1051,6 +1079,9 @@
             return {
               contextMenu,
               launcher: parsed.launcher !== false,
+              launcherContextMenu: parsed.launcherContextMenu === true,
+              // A stored install entry with the menu off cannot open; normalize it off.
+              launcherMenuInstall: parsed.launcherContextMenu === true && parsed.launcherMenuInstall === true,
               sessionSwitch: parsed.sessionSwitch !== false,
               jobStop: parsed.jobStop !== false,
               update: parsed.update !== false,
@@ -1088,6 +1119,12 @@
 
       function setSettings(patch) {
         settingsValue = { ...settingsValue, ...patch };
+        // Coupled sub-features: disabling the launcher right-click menu also
+        // disables every entry contributed to it (the install entry), since a
+        // menu that never opens cannot host them.
+        if (settingsValue.launcherContextMenu === false && settingsValue.launcherMenuInstall === true) {
+          settingsValue.launcherMenuInstall = false;
+        }
         try {
           localStorage.setItem(SETTINGS_KEY, JSON.stringify(settingsValue));
         } catch {
@@ -1488,6 +1525,20 @@
       const restartPromptBridge = { open: null };
       /** Same bridge for the "close DSH" confirmation. */
       const closePromptBridge = { open: null };
+      /**
+       * Bridge to the PluginUpdateOverlay's install dialog. The launcher is
+       * plain DOM and cannot render React, so the overlay publishes its
+       * "install a new plugin" opener here while it is mounted; the launcher
+       * action menu calls it for its 插件安装 entry.
+       */
+      const launcherInstallBridge = { open: null };
+      /**
+       * Shared action-menu registry: entries contributed by optional
+       * sub-features. Each entry: { id, label, hint, icon (svg string), run }.
+       * The menu is empty until a sub-feature registers an entry, so the
+       * right-click menu ships empty by default.
+       */
+      const launcherMenuEntries = new Map();
 
       /**
        * Last resort for a host where the Plugins overlay (and with it the
@@ -1678,6 +1729,10 @@
         const selectConversation = typeof options.selectConversation === 'function' ? options.selectConversation : () => {};
         const openRestart = typeof options.openRestart === 'function' ? options.openRestart : () => false;
         const openClose = typeof options.openClose === 'function' ? options.openClose : () => false;
+        /** Right-click action menu enabled (the launcherContextMenu sub-feature). */
+        const menuEnabled = typeof options.menuEnabled === 'function' ? options.menuEnabled : () => false;
+        /** Extra entries for the action menu, contributed by optional sub-features. */
+        const menuEntries = typeof options.menuEntries === 'function' ? options.menuEntries : () => [];
 
         let nav = null;
         let docObserver = null;
@@ -2256,6 +2311,105 @@
           if (popup === null) return;
           if (typeof popup.element.contains === 'function' && popup.element.contains(event.target)) return;
           closePopup();
+        }
+
+        // ----------------------------------------------------------------
+        // Action menu (right-click on the launcher)
+        // ----------------------------------------------------------------
+        let actionMenu = null;
+
+        /** Close and unmount the right-click action menu. */
+        function closeActionMenu() {
+          if (actionMenu === null) return;
+          const element = actionMenu.element;
+          actionMenu = null;
+          document.removeEventListener('pointerdown', onActionMenuOutside, true);
+          document.removeEventListener('keydown', onActionMenuKey, true);
+          if (typeof window !== 'undefined' && window !== null && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('resize', closeActionMenu, true);
+            window.removeEventListener('scroll', closeActionMenu, true);
+          }
+          element.remove();
+        }
+
+        function onActionMenuOutside(event) {
+          if (actionMenu === null) return;
+          const target = event.target;
+          if (target === null || target === undefined) return;
+          if (typeof actionMenu.element.contains === 'function' && actionMenu.element.contains(target)) return;
+          closeActionMenu();
+        }
+
+        function onActionMenuKey(event) {
+          if (actionMenu === null || event.key !== 'Escape') return;
+          closeActionMenu();
+        }
+
+        /** Open the launcher action menu at a pointer position. */
+        function openActionMenu(x, y) {
+          if (!hasDocument()) return;
+          const entries = [...menuEntries()];
+          if (entries.length === 0) return;
+          closeActionMenu();
+          const element = document.createElement('div');
+          element.className = 'dsh-powerup-action-menu';
+          element.setAttribute('role', 'menu');
+          element.setAttribute('aria-label', t('launcher.menuTitle'));
+          for (const entry of entries) {
+            if (entry === null || typeof entry !== 'object' || typeof entry.id !== 'string' || typeof entry.run !== 'function') continue;
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'dsh-powerup-action-menu-item';
+            item.setAttribute('role', 'menuitem');
+            if (typeof entry.label === 'string' && entry.label !== '') item.textContent = entry.label;
+            if (typeof entry.hint === 'string' && entry.hint !== '') {
+              item.setAttribute('title', entry.hint);
+              item.setAttribute('aria-label', entry.hint);
+            }
+            item.addEventListener('click', (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              closeActionMenu();
+              try {
+                entry.run();
+              } catch (error) {
+                warn('launcher menu entry failed:', error);
+              }
+            });
+            element.appendChild(item);
+          }
+          if (element.childElementCount === 0) return;
+          document.body.appendChild(element);
+          actionMenu = { element };
+          const width = element.offsetWidth || 200;
+          const height = element.offsetHeight || 80;
+          const viewWidth = (typeof window !== 'undefined' && window !== null && window.innerWidth) || 1280;
+          const viewHeight = (typeof window !== 'undefined' && window !== null && window.innerHeight) || 900;
+          const margin = 10;
+          element.style.left = Math.round(Math.max(margin, Math.min(x, viewWidth - width - margin))) + 'px';
+          element.style.top = Math.round(Math.max(margin, Math.min(y, viewHeight - height - margin))) + 'px';
+          document.addEventListener('pointerdown', onActionMenuOutside, true);
+          document.addEventListener('keydown', onActionMenuKey, true);
+          if (typeof window !== 'undefined' && window !== null && typeof window.addEventListener === 'function') {
+            window.addEventListener('resize', closeActionMenu, true);
+            window.addEventListener('scroll', closeActionMenu, true);
+          }
+          const first = element.querySelector('[role="menuitem"]');
+          if (first !== null && typeof first.focus === 'function') first.focus();
+        }
+
+        /** Capture-phase contextmenu handler: opens the action menu on the launcher nav. */
+        function onNavContextMenu(event) {
+          if (menuEnabled() !== true) return;
+          const target = event.target;
+          if (!(target instanceof Element) && (target === null || typeof target?.closest !== 'function')) return;
+          const inside = typeof target.closest === 'function' && target.closest('nav.dsh-powerup-launcher') !== null;
+          if (!inside) return;
+          // Do not hijack the browser menu inside text fields (launcher rename).
+          if (typeof target.closest === 'function' && target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]') !== null) return;
+          event.preventDefault();
+          event.stopPropagation();
+          openActionMenu(event.clientX, event.clientY);
         }
 
         function positionPopup() {
@@ -2979,6 +3133,7 @@
           if (started || !hasDocument()) return;
           started = true;
           document.addEventListener('pointerdown', onPointerDown, true);
+          document.addEventListener('contextmenu', onNavContextMenu, true);
           const element = queryNav();
           if (element !== null) attachNav(element);
           else observeDocument();
@@ -3023,7 +3178,9 @@
           }
           if (typeof document !== 'undefined' && document !== null && typeof document.removeEventListener === 'function') {
             document.removeEventListener('pointerdown', onPointerDown, true);
+            document.removeEventListener('contextmenu', onNavContextMenu, true);
           }
+          closeActionMenu();
           clearVisuals();
           if (chatButton !== null) {
             chatButton.remove();
@@ -3126,6 +3283,22 @@
             }
             void closeWithoutPrompt();
             return true;
+          },
+          menuEnabled: () => getSettings().launcher !== false && getSettings().launcherContextMenu === true,
+          menuEntries: () => {
+            const entries = [];
+            if (getSettings().launcher !== false && getSettings().launcherContextMenu === true && getSettings().launcherMenuInstall === true) {
+              entries.push({
+                id: 'install-plugin',
+                label: translateCurrent('launcher.menuInstall'),
+                hint: translateCurrent('launcher.menuInstallHint'),
+                run: () => {
+                  if (launcherInstallBridge.open !== null) launcherInstallBridge.open();
+                  else toastMessage(translateCurrent('launcher.menuInstallUnavailable'));
+                },
+              });
+            }
+            return entries;
           },
         });
         ctx.effect(() => {
@@ -4269,14 +4442,11 @@ nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid]:hover [cl
 .dsh-powerup-card-body{margin-top:12px}
 .dsh-powerup-card-how{margin:0 0 0;padding:10px 12px;border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 .dsh-powerup-card-detail{margin-top:12px;padding-top:4px}
-.dsh-powerup-card-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:12px}
 .dsh-powerup-how-card .dsh-powerup-section-title{margin-bottom:10px}
-.dsh-powerup-fold-btn{flex:none;display:inline-flex;align-items:center;gap:5px;padding:3px 9px 3px 7px;border:.5px solid var(--dsw-alias-border-l2);border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:18px;cursor:pointer;white-space:nowrap}
-.dsh-powerup-fold-btn:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary)}
-.dsh-powerup-fold-btn.on{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
-.dsh-powerup-fold-btn:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
-.dsh-powerup-fold-chevron{display:inline-block;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:4.5px solid currentColor;transition:transform .14s ease}
-.dsh-powerup-fold-btn.on .dsh-powerup-fold-chevron{transform:rotate(180deg)}
+.dsh-powerup-more-link{flex:none;display:inline-flex;align-items:center;gap:3px;padding:0;border:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;line-height:18px;cursor:pointer;white-space:nowrap;text-decoration:underline;text-underline-offset:2px}
+.dsh-powerup-more-link:hover{color:var(--dsw-alias-brand-primary-hover,var(--dsw-alias-brand-primary));text-decoration-thickness:2px}
+.dsh-powerup-more-link:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}
+.dsh-powerup-more-link .dsh-powerup-fold-line{display:inline-flex;align-items:center}
 .dsh-powerup-detail-modal{box-sizing:border-box;display:flex;flex-direction:column;width:min(460px,100%);max-height:min(680px,calc(100dvh - 48px));border-radius:var(--dsw-radius-panel,14px);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;overflow:hidden;animation:dsh-powerup-prompt-rise .18s cubic-bezier(.2,.8,.3,1)}
 .dsh-powerup-detail-modal.is-closing{animation:dsh-powerup-prompt-sink .14s ease-in forwards}
 .dsh-powerup-detail-modal-title{display:flex;align-items:center;gap:10px;font-size:16px;line-height:24px;font-weight:500;min-width:0}
@@ -4904,7 +5074,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
 .dsh-powerup-directask-file button{border:0;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;font-size:13px;line-height:1}
 .dsh-powerup-directask-btn.on{box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,transparent)}
 `;
-
       /** Max display length of a session option, in Unicode code points. */
       const SESSION_SWITCH_LABEL_MAX = 40;
       /** Separator between the workspace name and the session title. */
@@ -7866,6 +8035,68 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           });
         }, []);
 
+        /**
+         * Open the dialog in "install a new plugin" mode: a spec input first
+         * (name, name@version, or any install spec), then the shared
+         * inspect→install→enable flow. Opened from the launcher action menu.
+         */
+        const openInstallNew = useCallback(() => {
+          const token = {};
+          tokenRef.current = token;
+          try {
+            abortRef.current?.abort?.();
+          } catch {
+            /* ignore */
+          }
+          abortRef.current = null;
+          const remembered = readRememberedRegistry();
+          const powerupDefault = readDefaultRegistry();
+          setView({
+            name: '',
+            title: '',
+            self: false,
+            currentVersion: null,
+            phase: 'install-new',
+            step: null,
+            spec: '',
+            choices: [],
+            registryKey: '',
+            defaultRegistryKey: null,
+            versions: [],
+            versionsState: 'idle',
+            versionsError: null,
+            versionsRegistry: null,
+            version: '',
+            listOpen: false,
+            listPopover: null,
+            registryOpen: false,
+            registryPopover: null,
+            error: null,
+            formError: null,
+            log: '',
+            enabling: false,
+            restarting: false,
+          });
+          // Registry choices load in the background; the spec input works
+          // without them (install falls back to the remembered registry).
+          void (async () => {
+            try {
+              const registries = await manager.registries();
+              if (tokenRef.current !== token) return;
+              const choices = buildRegistryChoices(registries.ok ? registries.value : null, remembered, powerupDefault, tRef.current);
+              const choice = pickRegistryChoice(choices, remembered, powerupDefault);
+              setView((current) => current === null || tokenRef.current !== token ? current : {
+                ...current,
+                choices,
+                registryKey: choice.key,
+                defaultRegistryKey: matchStoredChoice(choices, powerupDefault)?.key ?? null,
+              });
+            } catch {
+              /* The spec input still works; install uses the remembered registry. */
+            }
+          })();
+        }, [manager]);
+
         /** Remember that one updated plugin waits for a whole-app restart. */
         const recordPending = useCallback((entry) => {
           setPending((current) => {
@@ -8140,9 +8371,10 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           };
         }, [localeTick, pending, settings.update]);
 
-        // Keep the selected version input focused when the chooser opens.
+        // Keep the selected version input focused when the chooser opens, and
+        // the spec input focused when the install-new dialog opens.
         useEffect(() => {
-          if (view !== null && view.phase === 'choose' && inputRef.current !== null) {
+          if (view !== null && (view.phase === 'choose' || view.phase === 'install-new') && inputRef.current !== null) {
             try {
               inputRef.current.focus();
             } catch {
@@ -8481,6 +8713,72 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           }
         };
 
+        /**
+         * Install a brand-new plugin from the spec the install-new input
+         * holds: inspect first (the Host refuses unresolvable specs and
+         * non-bundles), then install disabled and hand over to the shared
+         * enable question. No removal and no rollback: nothing was installed
+         * before this dialog ran.
+         */
+        const startInstallNew = async () => {
+          const token = tokenRef.current;
+          const current = view;
+          if (token === null || current === null || current.phase !== 'install-new') return;
+          const t = tRef.current;
+          const spec = String(current.spec ?? '').trim();
+          if (spec === '') {
+            setView((state) => state === null ? state : { ...state, formError: t('update.installNewNoSpec') });
+            return;
+          }
+          const choice = current.choices.find((item) => item.key === current.registryKey) ?? current.choices[0];
+          const registry = registryValue(choice);
+          const requestId = newRequestId();
+          patch(token, {
+            phase: 'working',
+            step: 'checking',
+            error: null,
+            formError: null,
+            log: '',
+            logLabel: spec,
+            listOpen: false,
+            listPopover: null,
+            registryOpen: false,
+            registryPopover: null,
+          });
+          try {
+            const checked = await manager.inspect(spec, { registry });
+            if (tokenRef.current !== token) return;
+            if (!checked.ok) throw new Error(checked.error?.message ?? t('update.unknown'));
+            if (checked.value.status !== 'accepted') throw new Error(inspectReason(checked.value, t));
+            if (checked.value.bundle === false) throw new Error(t('update.notBundle'));
+            const installedName = packageNameFromSpec(spec)
+              ?? (checked.value.bundle === true && typeof checked.value.name === 'string' ? checked.value.name : packageNameFromSpec(spec));
+            patch(token, { step: 'installing', name: installedName ?? spec, title: installedName ?? spec });
+            const installed = await manager.installBundle(spec, { enabled: false, requestId, registry });
+            if (tokenRef.current !== token) return;
+            if (!installed.ok) throw new Error(installed.error?.message ?? t('update.unknown'));
+            const value = installed.value;
+            if (value.error !== undefined || value.application === 'failed') throw new Error(operationReason(value, t));
+            if (value.application === 'cancelled') throw new Error(t('update.cancelled'));
+            const restartRequired = value.application === 'restart-required';
+            const finalName = typeof value.bundle === 'string' && value.bundle !== '' ? value.bundle : (installedName ?? spec);
+            if (restartRequired) {
+              recordPending({ name: finalName, version: value.version ?? '', reason: value.restartReason ?? '' });
+            }
+            patch(token, {
+              phase: 'enable',
+              step: null,
+              name: finalName,
+              title: finalName,
+              installedVersion: value.version ?? '',
+              restartRequired,
+              enabling: false,
+            });
+          } catch (error) {
+            patch(token, { phase: 'error', step: null, error: errorText(error) || t('update.unknown') });
+          }
+        };
+
         /** Ask one Host app-control route whether this runtime supports it. */
         const readAppCapability = async (api) => {
           try {
@@ -8558,12 +8856,16 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         // calls these openers for its synthetic restart/close tiles. Keeping
         // them here means the sidebar and the pending-restart bar share one
         // confirmation dialog, one capability read and one set of copy.
+        const openInstallNewRef = useRef(openInstallNew);
+        openInstallNewRef.current = openInstallNew;
         useEffect(() => {
           restartPromptBridge.open = () => openAppActionRef.current('restart');
           closePromptBridge.open = () => openAppActionRef.current('close');
+          launcherInstallBridge.open = () => openInstallNewRef.current();
           return () => {
             if (restartPromptBridge.open !== null) restartPromptBridge.open = null;
             if (closePromptBridge.open !== null) closePromptBridge.open = null;
+            if (launcherInstallBridge.open !== null) launcherInstallBridge.open = null;
           };
         }, []);
 
@@ -8751,6 +9053,19 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         const quickAvailable = view.self !== true && quickVersion !== '';
 
         const footer = (() => {
+          if (view.phase === 'install-new') {
+            const specReady = String(view.spec ?? '').trim() !== '';
+            return [
+              h('button', { key: 'cancel', type: 'button', className: 'dsh-powerup-update-ghost', onClick: close }, t('update.cancel')),
+              h('button', {
+                key: 'start',
+                type: 'button',
+                className: 'dsh-powerup-update-primary',
+                disabled: !specReady,
+                onClick: () => startInstallNew(),
+              }, t('update.installNewStart')),
+            ];
+          }
           if (view.phase === 'choose') {
             return [
               h('button', { key: 'cancel', type: 'button', className: 'dsh-powerup-update-ghost', onClick: close }, t('update.cancel')),
@@ -8870,6 +9185,31 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           }
           if (view.phase === 'blocked') {
             return notice('error', h(WarnIcon, { size: 15 }), t('update.unsupportedTitle'), view.error ?? t('update.notRemovable'));
+          }
+          if (view.phase === 'install-new') {
+            return [
+              h('p', { key: 'intro', className: 'dsh-powerup-update-note' }, t('update.installNewIntro')),
+              h('div', { key: 'spec', className: 'dsh-powerup-update-field' },
+                h('label', { className: 'dsh-powerup-update-label', htmlFor: 'dsh-powerup-install-spec' }, t('update.installNewSpecLabel')),
+                h('input', {
+                  id: 'dsh-powerup-install-spec',
+                  ref: inputRef,
+                  className: 'dsh-powerup-update-input',
+                  type: 'text',
+                  value: view.spec ?? '',
+                  placeholder: t('update.installNewSpecPlaceholder'),
+                  autoComplete: 'off',
+                  spellCheck: false,
+                  onChange: (event) => setView((current) => current === null ? current : { ...current, spec: event.target.value, formError: null }),
+                  onKeyDown: (event) => {
+                    if (event.key === 'Enter') startInstallNew();
+                  },
+                }),
+                view.formError === null || view.formError === undefined
+                  ? null
+                  : notice('error', h(WarnIcon, { size: 14 }), null, view.formError),
+              ),
+            ];
           }
           if (view.phase === 'choose') {
             return [
@@ -11253,9 +11593,10 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
 
         /**
          * One uniform feature card: icon + title + a one-line brief with a
-         * Details link and enable switch on its right (aligned with each other),
-         * and a right-aligned fold/unfold button on the card-foot row for
-         * sub-options (the "More" settings; these never enter the detail modal).
+         * link-styled fold/unfold "More" button (line chevron, no rotation),
+         * then a Details link and the enable switch on its right (all
+         * aligned with each other). Sub-options (the "More" settings) never
+         * enter the detail modal.
          * opts: { descKey, howKey, howParts, detail, modalExtra }
          */
         const featureCard = (key, iconComp, titleKey, briefKey, opts = {}) => {
@@ -11280,6 +11621,17 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
                 h('h2', null, t(titleKey)),
                 h('div', { className: 'dsh-powerup-card-brief-row' },
                   h('p', null, t(briefKey)),
+                  hasSub
+                    ? h('button', {
+                      type: 'button',
+                      className: 'dsh-powerup-more-link' + (expanded ? ' on' : ''),
+                      'aria-expanded': expanded ? 'true' : 'false',
+                      onClick: toggleExpanded,
+                    },
+                      h('span', { className: 'dsh-powerup-fold-line', 'aria-hidden': 'true' },
+                        h(ChevronDownIcon, { size: 12 })),
+                      t(expanded ? 'page.collapse' : 'page.more'))
+                    : null,
                   hasDetail
                     ? h('button', {
                       type: 'button',
@@ -11291,18 +11643,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
                 ),
               ),
             ),
-            hasSub
-              ? h('div', { className: 'dsh-powerup-card-foot' },
-                h('button', {
-                  type: 'button',
-                  className: 'dsh-powerup-fold-btn' + (expanded ? ' on' : ''),
-                  'aria-expanded': expanded ? 'true' : 'false',
-                  onClick: toggleExpanded,
-                },
-                  h('span', { className: 'dsh-powerup-fold-chevron', 'aria-hidden': 'true' }),
-                  h('span', null, t(expanded ? 'page.collapse' : 'page.more'))),
-              )
-              : null,
             hasSub && expanded
               ? h('div', { className: 'dsh-powerup-card-body' }, detail)
               : null,
@@ -11407,6 +11747,12 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           }),
           featureCard('launcher', LauncherIcon, 'page.launcherTitle', 'page.launcherBrief', {
             descKey: 'page.launcherDesc',
+            detail: h('div', { className: 'dsh-powerup-card-detail' },
+              settingRow('launcherContextMenu', settings.launcherContextMenu === true,
+                t('launcher.contextMenuLabel'), t('launcher.contextMenuHint')),
+              settingRow('launcherMenuInstall', settings.launcherMenuInstall === true,
+                t('launcher.menuInstallLabel'), t('launcher.menuInstallEntryHint')),
+            ),
           }),
           featureCard('sessionSwitch', QuickIcon, 'page.sessionSwitchTitle', 'page.sessionSwitchBrief', { howKey: 'page.sessionSwitchHow', descKey: 'page.sessionSwitchDesc' }),
           featureCard('locateSession', LocateIcon, 'page.locateTitle', 'page.locateBrief', { howKey: 'page.locateHow', descKey: 'page.locateDesc' }),
@@ -11466,7 +11812,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             : null,
         );
       }
-
       // ------------------------------------------------------------------
       // Translator wiring
       // ------------------------------------------------------------------
@@ -12853,6 +13198,8 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           dissolveGroupOrder,
           createLauncherCore,
           installLauncher,
+          launcherInstallBridge,
+          launcherMenuEntries,
           PowerUpLineIcon,
           LauncherIcon,
           UpdateIcon,

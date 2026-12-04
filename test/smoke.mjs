@@ -296,11 +296,18 @@ assert.ok(detailJson.includes('具体描述'), 'detail modal has a 具体描述 
 assert.ok(detailJson.includes('使用教程'), 'detail modal has a 使用教程 section');
 assert.ok(detailJson.includes('dsh-powerup-step-num'), 'tutorial parts render as numbered steps');
 
-// Sub-options live under the right-aligned "More" button, never duplicated in
-// the detail modal; the launcher card no longer carries a redundant More.
-assert.ok(/dsh-powerup-card-foot\{display:flex;align-items:center;justify-content:flex-end/u.test(moduleExports.__test.CSS), 'the More button is right-aligned');
+// Sub-options live under the "More" link beside the Details link (link style,
+// line chevron, no rotation), never duplicated in the detail modal; the
+// launcher card no longer carries a redundant More.
+assert.ok(/dsh-powerup-more-link\{[^}]*text-decoration:underline/u.test(moduleExports.__test.CSS), 'the More button is link-styled');
+assert.ok(!/rotate\(180deg\)[^}]*fold/u.test(moduleExports.__test.CSS) && !/fold-chevron/u.test(moduleExports.__test.CSS), 'the More link has no rotating chevron');
+assert.ok(/fold-line/u.test(moduleExports.__test.CSS), 'the More link keeps a line icon');
 assert.ok(!/card\.detail \?\? null/u.test(source), 'the detail modal does not render sub-option settings');
-assert.ok(!/featureCard\('launcher'[\s\S]{0,300}detail:/u.test(source), 'the launcher card has no redundant More settings');
+// The launcher card carries the action-menu sub-feature settings (0.19.19):
+// right-click menu + coupled install entry, both default off.
+assert.ok(/featureCard\('launcher'[\s\S]{0,400}launcherContextMenu/u.test(source), 'the launcher card carries the action-menu settings');
+assert.ok(/DEFAULT_SETTINGS[\s\S]{0,400}launcherContextMenu: false/u.test(source), 'the action menu is off by default');
+assert.ok(/launcherContextMenu === false && settingsValue\.launcherMenuInstall === true/u.test(source), 'disabling the menu disables its install entry');
 
 // The theme service is a late-provided dependency: wait for it on cold start.
 assert.ok(/ctx\.inject\(\['theme'\], \(scope\) => \{ install\(scope\); \}\)/u.test(source), 'theme toggle waits for the late theme service');
@@ -701,6 +708,19 @@ assert.equal(typeof core.start, 'function');
 core.start();
 core.sync();
 core.stop();
+
+// The launcher action-menu deps default to a disabled, empty menu.
+const menuCore = launcher.createLauncherCore({
+  t: (key) => key,
+  isEnabled: () => true,
+  read: () => null,
+  write: () => {},
+  listPanels: () => [],
+});
+menuCore.start();
+menuCore.stop();
+assert.ok(launcher.launcherMenuEntries instanceof Map, 'the launcher menu registry is a Map');
+assert.equal(launcher.launcherMenuEntries.size, 0, 'the launcher action menu ships empty');
 
 // ---------------------------------------------------------------------------
 // Host row shapes. 0.2.2 wraps every panel row in a cell element
@@ -1459,7 +1479,7 @@ assert.ok(/'dsh-powerup-prompt-new dsh-powerup-req-create'[\s\S]{0,200}'progress
 // Every feature defaults on; a stored false (from older settings or the page
 // switches) wins. The legacy `enabled` flag migrates to `contextMenu`.
 const ALL_ON_SETTINGS = {
-  contextMenu: true, launcher: true, sessionSwitch: true, jobStop: true,
+  contextMenu: true, launcher: true, launcherContextMenu: false, launcherMenuInstall: false, sessionSwitch: true, jobStop: true,
   update: true, locateSession: true, scrollToTop: true, themeToggle: true, themeToggleSystem: false, contentRendering: true, dualSend: false, workspacePrompts: true,
   taskProgress: true, taskProgressCooldown: 5, quickReplies: true, directAsk: true, directAskAutoTitle: false, oneClickEnable: true, oneClickRestart: true,
 };
@@ -1474,7 +1494,7 @@ globalThis.localStorage.getItem = () => JSON.stringify({
   taskProgress: false, quickReplies: false, directAsk: false, directAskAutoTitle: true, oneClickEnable: false, oneClickRestart: false,
 });
 assert.deepEqual(update.readSettings(), {
-  contextMenu: false, launcher: false, sessionSwitch: false, jobStop: false,
+  contextMenu: false, launcher: false, launcherContextMenu: false, launcherMenuInstall: false, sessionSwitch: false, jobStop: false,
   update: false, locateSession: false, scrollToTop: false, themeToggle: false, themeToggleSystem: false, contentRendering: false, dualSend: true, workspacePrompts: false,
   taskProgress: false, taskProgressCooldown: 5, quickReplies: false, directAsk: false, directAskAutoTitle: true, oneClickEnable: false, oneClickRestart: false,
 });
@@ -2409,7 +2429,7 @@ const removeFailureResult = await host.__test.performSelfUpdate(
 assert.equal(removeFailureResult.ok, false);
 assert.equal(removeFailureResult.rolledBack, false);
 assert.equal(removeFailureResult.rollbackError, undefined);
-assert.equal(host.__test.SELF_VERSION, '0.19.18');
+assert.equal(host.__test.SELF_VERSION, '0.19.19');
 
 const installFailSpecs = [];
 const installFailManager = {

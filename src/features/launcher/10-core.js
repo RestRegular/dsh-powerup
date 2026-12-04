@@ -34,6 +34,20 @@
       const restartPromptBridge = { open: null };
       /** Same bridge for the "close DSH" confirmation. */
       const closePromptBridge = { open: null };
+      /**
+       * Bridge to the PluginUpdateOverlay's install dialog. The launcher is
+       * plain DOM and cannot render React, so the overlay publishes its
+       * "install a new plugin" opener here while it is mounted; the launcher
+       * action menu calls it for its 插件安装 entry.
+       */
+      const launcherInstallBridge = { open: null };
+      /**
+       * Shared action-menu registry: entries contributed by optional
+       * sub-features. Each entry: { id, label, hint, icon (svg string), run }.
+       * The menu is empty until a sub-feature registers an entry, so the
+       * right-click menu ships empty by default.
+       */
+      const launcherMenuEntries = new Map();
 
       /**
        * Last resort for a host where the Plugins overlay (and with it the
@@ -224,6 +238,10 @@
         const selectConversation = typeof options.selectConversation === 'function' ? options.selectConversation : () => {};
         const openRestart = typeof options.openRestart === 'function' ? options.openRestart : () => false;
         const openClose = typeof options.openClose === 'function' ? options.openClose : () => false;
+        /** Right-click action menu enabled (the launcherContextMenu sub-feature). */
+        const menuEnabled = typeof options.menuEnabled === 'function' ? options.menuEnabled : () => false;
+        /** Extra entries for the action menu, contributed by optional sub-features. */
+        const menuEntries = typeof options.menuEntries === 'function' ? options.menuEntries : () => [];
 
         let nav = null;
         let docObserver = null;
@@ -802,6 +820,105 @@
           if (popup === null) return;
           if (typeof popup.element.contains === 'function' && popup.element.contains(event.target)) return;
           closePopup();
+        }
+
+        // ----------------------------------------------------------------
+        // Action menu (right-click on the launcher)
+        // ----------------------------------------------------------------
+        let actionMenu = null;
+
+        /** Close and unmount the right-click action menu. */
+        function closeActionMenu() {
+          if (actionMenu === null) return;
+          const element = actionMenu.element;
+          actionMenu = null;
+          document.removeEventListener('pointerdown', onActionMenuOutside, true);
+          document.removeEventListener('keydown', onActionMenuKey, true);
+          if (typeof window !== 'undefined' && window !== null && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('resize', closeActionMenu, true);
+            window.removeEventListener('scroll', closeActionMenu, true);
+          }
+          element.remove();
+        }
+
+        function onActionMenuOutside(event) {
+          if (actionMenu === null) return;
+          const target = event.target;
+          if (target === null || target === undefined) return;
+          if (typeof actionMenu.element.contains === 'function' && actionMenu.element.contains(target)) return;
+          closeActionMenu();
+        }
+
+        function onActionMenuKey(event) {
+          if (actionMenu === null || event.key !== 'Escape') return;
+          closeActionMenu();
+        }
+
+        /** Open the launcher action menu at a pointer position. */
+        function openActionMenu(x, y) {
+          if (!hasDocument()) return;
+          const entries = [...menuEntries()];
+          if (entries.length === 0) return;
+          closeActionMenu();
+          const element = document.createElement('div');
+          element.className = 'dsh-powerup-action-menu';
+          element.setAttribute('role', 'menu');
+          element.setAttribute('aria-label', t('launcher.menuTitle'));
+          for (const entry of entries) {
+            if (entry === null || typeof entry !== 'object' || typeof entry.id !== 'string' || typeof entry.run !== 'function') continue;
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'dsh-powerup-action-menu-item';
+            item.setAttribute('role', 'menuitem');
+            if (typeof entry.label === 'string' && entry.label !== '') item.textContent = entry.label;
+            if (typeof entry.hint === 'string' && entry.hint !== '') {
+              item.setAttribute('title', entry.hint);
+              item.setAttribute('aria-label', entry.hint);
+            }
+            item.addEventListener('click', (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              closeActionMenu();
+              try {
+                entry.run();
+              } catch (error) {
+                warn('launcher menu entry failed:', error);
+              }
+            });
+            element.appendChild(item);
+          }
+          if (element.childElementCount === 0) return;
+          document.body.appendChild(element);
+          actionMenu = { element };
+          const width = element.offsetWidth || 200;
+          const height = element.offsetHeight || 80;
+          const viewWidth = (typeof window !== 'undefined' && window !== null && window.innerWidth) || 1280;
+          const viewHeight = (typeof window !== 'undefined' && window !== null && window.innerHeight) || 900;
+          const margin = 10;
+          element.style.left = Math.round(Math.max(margin, Math.min(x, viewWidth - width - margin))) + 'px';
+          element.style.top = Math.round(Math.max(margin, Math.min(y, viewHeight - height - margin))) + 'px';
+          document.addEventListener('pointerdown', onActionMenuOutside, true);
+          document.addEventListener('keydown', onActionMenuKey, true);
+          if (typeof window !== 'undefined' && window !== null && typeof window.addEventListener === 'function') {
+            window.addEventListener('resize', closeActionMenu, true);
+            window.addEventListener('scroll', closeActionMenu, true);
+          }
+          const first = element.querySelector('[role="menuitem"]');
+          if (first !== null && typeof first.focus === 'function') first.focus();
+        }
+
+        /** Capture-phase contextmenu handler: opens the action menu on the launcher nav. */
+        function onNavContextMenu(event) {
+          if (menuEnabled() !== true) return;
+          const target = event.target;
+          if (!(target instanceof Element) && (target === null || typeof target?.closest !== 'function')) return;
+          const inside = typeof target.closest === 'function' && target.closest('nav.dsh-powerup-launcher') !== null;
+          if (!inside) return;
+          // Do not hijack the browser menu inside text fields (launcher rename).
+          if (typeof target.closest === 'function' && target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]') !== null) return;
+          event.preventDefault();
+          event.stopPropagation();
+          openActionMenu(event.clientX, event.clientY);
         }
 
         function positionPopup() {
@@ -1525,6 +1642,7 @@
           if (started || !hasDocument()) return;
           started = true;
           document.addEventListener('pointerdown', onPointerDown, true);
+          document.addEventListener('contextmenu', onNavContextMenu, true);
           const element = queryNav();
           if (element !== null) attachNav(element);
           else observeDocument();
@@ -1569,7 +1687,9 @@
           }
           if (typeof document !== 'undefined' && document !== null && typeof document.removeEventListener === 'function') {
             document.removeEventListener('pointerdown', onPointerDown, true);
+            document.removeEventListener('contextmenu', onNavContextMenu, true);
           }
+          closeActionMenu();
           clearVisuals();
           if (chatButton !== null) {
             chatButton.remove();
@@ -1672,6 +1792,22 @@
             }
             void closeWithoutPrompt();
             return true;
+          },
+          menuEnabled: () => getSettings().launcher !== false && getSettings().launcherContextMenu === true,
+          menuEntries: () => {
+            const entries = [];
+            if (getSettings().launcher !== false && getSettings().launcherContextMenu === true && getSettings().launcherMenuInstall === true) {
+              entries.push({
+                id: 'install-plugin',
+                label: translateCurrent('launcher.menuInstall'),
+                hint: translateCurrent('launcher.menuInstallHint'),
+                run: () => {
+                  if (launcherInstallBridge.open !== null) launcherInstallBridge.open();
+                  else toastMessage(translateCurrent('launcher.menuInstallUnavailable'));
+                },
+              });
+            }
+            return entries;
           },
         });
         ctx.effect(() => {

@@ -132,9 +132,10 @@
 
         /**
          * One uniform feature card: icon + title + a one-line brief with a
-         * Details link and enable switch on its right (aligned with each other),
-         * and a right-aligned fold/unfold button on the card-foot row for
-         * sub-options (the "More" settings; these never enter the detail modal).
+         * link-styled fold/unfold "More" button (line chevron, no rotation),
+         * then a Details link and the enable switch on its right (all
+         * aligned with each other). Sub-options (the "More" settings) never
+         * enter the detail modal.
          * opts: { descKey, howKey, howParts, detail, modalExtra }
          */
         const featureCard = (key, iconComp, titleKey, briefKey, opts = {}) => {
@@ -159,6 +160,17 @@
                 h('h2', null, t(titleKey)),
                 h('div', { className: 'dsh-powerup-card-brief-row' },
                   h('p', null, t(briefKey)),
+                  hasSub
+                    ? h('button', {
+                      type: 'button',
+                      className: 'dsh-powerup-more-link' + (expanded ? ' on' : ''),
+                      'aria-expanded': expanded ? 'true' : 'false',
+                      onClick: toggleExpanded,
+                    },
+                      h('span', { className: 'dsh-powerup-fold-line', 'aria-hidden': 'true' },
+                        h(ChevronDownIcon, { size: 12 })),
+                      t(expanded ? 'page.collapse' : 'page.more'))
+                    : null,
                   hasDetail
                     ? h('button', {
                       type: 'button',
@@ -170,18 +182,6 @@
                 ),
               ),
             ),
-            hasSub
-              ? h('div', { className: 'dsh-powerup-card-foot' },
-                h('button', {
-                  type: 'button',
-                  className: 'dsh-powerup-fold-btn' + (expanded ? ' on' : ''),
-                  'aria-expanded': expanded ? 'true' : 'false',
-                  onClick: toggleExpanded,
-                },
-                  h('span', { className: 'dsh-powerup-fold-chevron', 'aria-hidden': 'true' }),
-                  h('span', null, t(expanded ? 'page.collapse' : 'page.more'))),
-              )
-              : null,
             hasSub && expanded
               ? h('div', { className: 'dsh-powerup-card-body' }, detail)
               : null,
@@ -286,6 +286,12 @@
           }),
           featureCard('launcher', LauncherIcon, 'page.launcherTitle', 'page.launcherBrief', {
             descKey: 'page.launcherDesc',
+            detail: h('div', { className: 'dsh-powerup-card-detail' },
+              settingRow('launcherContextMenu', settings.launcherContextMenu === true,
+                t('launcher.contextMenuLabel'), t('launcher.contextMenuHint')),
+              settingRow('launcherMenuInstall', settings.launcherMenuInstall === true,
+                t('launcher.menuInstallLabel'), t('launcher.menuInstallEntryHint')),
+            ),
           }),
           featureCard('sessionSwitch', QuickIcon, 'page.sessionSwitchTitle', 'page.sessionSwitchBrief', { howKey: 'page.sessionSwitchHow', descKey: 'page.sessionSwitchDesc' }),
           featureCard('locateSession', LocateIcon, 'page.locateTitle', 'page.locateBrief', { howKey: 'page.locateHow', descKey: 'page.locateDesc' }),
@@ -345,4 +351,3 @@
             : null,
         );
       }
-

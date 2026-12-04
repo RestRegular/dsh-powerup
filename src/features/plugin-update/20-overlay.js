@@ -70,6 +70,68 @@
           });
         }, []);
 
+        /**
+         * Open the dialog in "install a new plugin" mode: a spec input first
+         * (name, name@version, or any install spec), then the shared
+         * inspect→install→enable flow. Opened from the launcher action menu.
+         */
+        const openInstallNew = useCallback(() => {
+          const token = {};
+          tokenRef.current = token;
+          try {
+            abortRef.current?.abort?.();
+          } catch {
+            /* ignore */
+          }
+          abortRef.current = null;
+          const remembered = readRememberedRegistry();
+          const powerupDefault = readDefaultRegistry();
+          setView({
+            name: '',
+            title: '',
+            self: false,
+            currentVersion: null,
+            phase: 'install-new',
+            step: null,
+            spec: '',
+            choices: [],
+            registryKey: '',
+            defaultRegistryKey: null,
+            versions: [],
+            versionsState: 'idle',
+            versionsError: null,
+            versionsRegistry: null,
+            version: '',
+            listOpen: false,
+            listPopover: null,
+            registryOpen: false,
+            registryPopover: null,
+            error: null,
+            formError: null,
+            log: '',
+            enabling: false,
+            restarting: false,
+          });
+          // Registry choices load in the background; the spec input works
+          // without them (install falls back to the remembered registry).
+          void (async () => {
+            try {
+              const registries = await manager.registries();
+              if (tokenRef.current !== token) return;
+              const choices = buildRegistryChoices(registries.ok ? registries.value : null, remembered, powerupDefault, tRef.current);
+              const choice = pickRegistryChoice(choices, remembered, powerupDefault);
+              setView((current) => current === null || tokenRef.current !== token ? current : {
+                ...current,
+                choices,
+                registryKey: choice.key,
+                defaultRegistryKey: matchStoredChoice(choices, powerupDefault)?.key ?? null,
+              });
+            } catch {
+              /* The spec input still works; install uses the remembered registry. */
+            }
+          })();
+        }, [manager]);
+
         /** Remember that one updated plugin waits for a whole-app restart. */
         const recordPending = useCallback((entry) => {
           setPending((current) => {
@@ -344,9 +406,10 @@
           };
         }, [localeTick, pending, settings.update]);
 
-        // Keep the selected version input focused when the chooser opens.
+        // Keep the selected version input focused when the chooser opens, and
+        // the spec input focused when the install-new dialog opens.
         useEffect(() => {
-          if (view !== null && view.phase === 'choose' && inputRef.current !== null) {
+          if (view !== null && (view.phase === 'choose' || view.phase === 'install-new') && inputRef.current !== null) {
             try {
               inputRef.current.focus();
             } catch {
@@ -685,6 +748,72 @@
           }
         };
 
+        /**
+         * Install a brand-new plugin from the spec the install-new input
+         * holds: inspect first (the Host refuses unresolvable specs and
+         * non-bundles), then install disabled and hand over to the shared
+         * enable question. No removal and no rollback: nothing was installed
+         * before this dialog ran.
+         */
+        const startInstallNew = async () => {
+          const token = tokenRef.current;
+          const current = view;
+          if (token === null || current === null || current.phase !== 'install-new') return;
+          const t = tRef.current;
+          const spec = String(current.spec ?? '').trim();
+          if (spec === '') {
+            setView((state) => state === null ? state : { ...state, formError: t('update.installNewNoSpec') });
+            return;
+          }
+          const choice = current.choices.find((item) => item.key === current.registryKey) ?? current.choices[0];
+          const registry = registryValue(choice);
+          const requestId = newRequestId();
+          patch(token, {
+            phase: 'working',
+            step: 'checking',
+            error: null,
+            formError: null,
+            log: '',
+            logLabel: spec,
+            listOpen: false,
+            listPopover: null,
+            registryOpen: false,
+            registryPopover: null,
+          });
+          try {
+            const checked = await manager.inspect(spec, { registry });
+            if (tokenRef.current !== token) return;
+            if (!checked.ok) throw new Error(checked.error?.message ?? t('update.unknown'));
+            if (checked.value.status !== 'accepted') throw new Error(inspectReason(checked.value, t));
+            if (checked.value.bundle === false) throw new Error(t('update.notBundle'));
+            const installedName = packageNameFromSpec(spec)
+              ?? (checked.value.bundle === true && typeof checked.value.name === 'string' ? checked.value.name : packageNameFromSpec(spec));
+            patch(token, { step: 'installing', name: installedName ?? spec, title: installedName ?? spec });
+            const installed = await manager.installBundle(spec, { enabled: false, requestId, registry });
+            if (tokenRef.current !== token) return;
+            if (!installed.ok) throw new Error(installed.error?.message ?? t('update.unknown'));
+            const value = installed.value;
+            if (value.error !== undefined || value.application === 'failed') throw new Error(operationReason(value, t));
+            if (value.application === 'cancelled') throw new Error(t('update.cancelled'));
+            const restartRequired = value.application === 'restart-required';
+            const finalName = typeof value.bundle === 'string' && value.bundle !== '' ? value.bundle : (installedName ?? spec);
+            if (restartRequired) {
+              recordPending({ name: finalName, version: value.version ?? '', reason: value.restartReason ?? '' });
+            }
+            patch(token, {
+              phase: 'enable',
+              step: null,
+              name: finalName,
+              title: finalName,
+              installedVersion: value.version ?? '',
+              restartRequired,
+              enabling: false,
+            });
+          } catch (error) {
+            patch(token, { phase: 'error', step: null, error: errorText(error) || t('update.unknown') });
+          }
+        };
+
         /** Ask one Host app-control route whether this runtime supports it. */
         const readAppCapability = async (api) => {
           try {
@@ -762,12 +891,16 @@
         // calls these openers for its synthetic restart/close tiles. Keeping
         // them here means the sidebar and the pending-restart bar share one
         // confirmation dialog, one capability read and one set of copy.
+        const openInstallNewRef = useRef(openInstallNew);
+        openInstallNewRef.current = openInstallNew;
         useEffect(() => {
           restartPromptBridge.open = () => openAppActionRef.current('restart');
           closePromptBridge.open = () => openAppActionRef.current('close');
+          launcherInstallBridge.open = () => openInstallNewRef.current();
           return () => {
             if (restartPromptBridge.open !== null) restartPromptBridge.open = null;
             if (closePromptBridge.open !== null) closePromptBridge.open = null;
+            if (launcherInstallBridge.open !== null) launcherInstallBridge.open = null;
           };
         }, []);
 
@@ -955,6 +1088,19 @@
         const quickAvailable = view.self !== true && quickVersion !== '';
 
         const footer = (() => {
+          if (view.phase === 'install-new') {
+            const specReady = String(view.spec ?? '').trim() !== '';
+            return [
+              h('button', { key: 'cancel', type: 'button', className: 'dsh-powerup-update-ghost', onClick: close }, t('update.cancel')),
+              h('button', {
+                key: 'start',
+                type: 'button',
+                className: 'dsh-powerup-update-primary',
+                disabled: !specReady,
+                onClick: () => startInstallNew(),
+              }, t('update.installNewStart')),
+            ];
+          }
           if (view.phase === 'choose') {
             return [
               h('button', { key: 'cancel', type: 'button', className: 'dsh-powerup-update-ghost', onClick: close }, t('update.cancel')),
@@ -1074,6 +1220,31 @@
           }
           if (view.phase === 'blocked') {
             return notice('error', h(WarnIcon, { size: 15 }), t('update.unsupportedTitle'), view.error ?? t('update.notRemovable'));
+          }
+          if (view.phase === 'install-new') {
+            return [
+              h('p', { key: 'intro', className: 'dsh-powerup-update-note' }, t('update.installNewIntro')),
+              h('div', { key: 'spec', className: 'dsh-powerup-update-field' },
+                h('label', { className: 'dsh-powerup-update-label', htmlFor: 'dsh-powerup-install-spec' }, t('update.installNewSpecLabel')),
+                h('input', {
+                  id: 'dsh-powerup-install-spec',
+                  ref: inputRef,
+                  className: 'dsh-powerup-update-input',
+                  type: 'text',
+                  value: view.spec ?? '',
+                  placeholder: t('update.installNewSpecPlaceholder'),
+                  autoComplete: 'off',
+                  spellCheck: false,
+                  onChange: (event) => setView((current) => current === null ? current : { ...current, spec: event.target.value, formError: null }),
+                  onKeyDown: (event) => {
+                    if (event.key === 'Enter') startInstallNew();
+                  },
+                }),
+                view.formError === null || view.formError === undefined
+                  ? null
+                  : notice('error', h(WarnIcon, { size: 14 }), null, view.formError),
+              ),
+            ];
           }
           if (view.phase === 'choose') {
             return [
