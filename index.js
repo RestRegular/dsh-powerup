@@ -26,6 +26,7 @@
  *                                         for the current session's composer
  *   GET  /dsh-powerup/api/quick-replies → reads the current session's options
  *   POST /dsh-powerup/api/quick-replies → clears them after a user message
+ *   POST /dsh-powerup/api/system-theme → flips the Windows OS light/dark mode
  *
  * The Client half drives other plugins' installation through the built-in
  * `pluginManager` Remote. Only the process restart, the self-update handoff,
@@ -38,6 +39,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve as resolvePath, sep } from 'node:path';
 import { homedir } from 'node:os';
@@ -59,9 +61,27 @@ import {
   createQuickRepliesStore,
   createQuickRepliesTool,
 } from './lib/quick-replies.js';
+import { describeSystemTheme, setSystemTheme } from './lib/system-theme.js';
 
 /** Prefix owned by this plugin. */
 const ROUTE = '/dsh-powerup/api';
+
+/** Run a host command with a bounded timeout, capturing its output. */
+function runCommand(command, args) {
+  return new Promise((resolve) => {
+    try {
+      execFile(command, args, { windowsHide: true, timeout: 8000 }, (error, stdout, stderr) => {
+        resolve({
+          code: typeof error?.code === 'number' ? error.code : (error ? 1 : 0),
+          stdout: String(stdout ?? ''),
+          stderr: String(stderr ?? ''),
+        });
+      });
+    } catch (error) {
+      resolve({ code: 1, stderr: String(error?.message ?? error) });
+    }
+  });
+}
 
 /** The bundle this pair of routes may replace while its own UI unloads. */
 const MODULE_ID = '@restregular/dsh-powerup';
@@ -555,8 +575,28 @@ async function handle(req, res, ctx) {
 
   const url = new URL(req.url ?? ROUTE, 'http://localhost');
   const op = url.pathname.slice(ROUTE.length).replace(/^\/+/u, '') || url.searchParams.get('op') || '';
-  if (op !== '' && op !== 'restart' && op !== 'close' && op !== 'self-update' && op !== 'audit' && op !== 'job-kill' && op !== 'prompts' && op !== 'mask-rules' && op !== 'progress' && op !== 'progress-requirements' && op !== 'progress-history' && op !== 'direct-ask' && op !== 'ask-title' && op !== 'quick-replies') {
+  if (op !== '' && op !== 'restart' && op !== 'close' && op !== 'self-update' && op !== 'audit' && op !== 'job-kill' && op !== 'prompts' && op !== 'mask-rules' && op !== 'progress' && op !== 'progress-requirements' && op !== 'progress-history' && op !== 'direct-ask' && op !== 'ask-title' && op !== 'quick-replies' && op !== 'system-theme') {
     sendJson(res, { ok: false, error: 'not-found' }, 404);
+    return;
+  }
+
+  if (op === 'system-theme') {
+    const capability = describeSystemTheme();
+    if (req.method === 'GET') {
+      sendJson(res, { ok: true, ...capability });
+      return;
+    }
+    if (req.method !== 'POST') {
+      sendJson(res, { ok: false, error: 'method-not-allowed' }, 405);
+      return;
+    }
+    try {
+      const body = await readJsonBody(req);
+      const result = await setSystemTheme(body, { run: runCommand });
+      sendJson(res, result, result.ok ? 200 : 409);
+    } catch (error) {
+      sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500);
+    }
     return;
   }
 

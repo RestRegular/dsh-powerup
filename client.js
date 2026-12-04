@@ -143,6 +143,10 @@
           'page.themeBrief': '在侧边栏点一下图标，在亮色与暗色之间切换。',
           'page.themeDesc': '在左侧边栏的品牌行加入一个主题切换按钮：点击即在亮色和暗色之间切换，图标随当前配色显示（暗色显示太阳，亮色显示月亮）。主题偏好交给 DSH 自身的主题服务保存，与系统设置里的「外观」保持一致。',
           'page.themeHow': '启用本功能后，左侧边栏顶部品牌名旁会出现一个太阳/月亮图标，点击即可切换亮暗模式；关闭本功能后按钮消失，主题设置仍由 DSH 管理。',
+          'page.themeSystemLabel': '同时切换操作系统主题',
+          'page.themeSystemHint': '开启后点击按钮会连同 Windows 的系统亮暗模式一起切换；仅 Windows 桌面版生效，其余环境仅切换 DSH 主题。',
+          'theme.osApplied': '已同时切换系统主题',
+          'theme.osFailed': '系统主题切换失败，仅切换了 DSH 主题',
           'theme.toLight': '切换到亮色模式',
           'theme.toDark': '切换到暗色模式',
           'page.actions': '可用操作',
@@ -579,6 +583,10 @@
           'page.themeBrief': 'Toggle light and dark mode from a sidebar button.',
           'page.themeDesc': 'Adds a theme toggle button to the sidebar brand row: one click flips between light and dark, with the icon following the active palette (sun in dark mode, moon in light mode). The preference is persisted by DSH\'s own theme service, in sync with the Appearance setting.',
           'page.themeHow': 'Once enabled, a sun/moon icon appears next to the brand name at the top of the left sidebar; click it to switch palettes. Turning the feature off removes the button; theme preferences remain managed by DSH.',
+          'page.themeSystemLabel': 'Also switch the operating system theme',
+          'page.themeSystemHint': 'When on, clicking the button also flips the Windows system light/dark mode; Windows desktop only, other environments still switch the DSH theme.',
+          'theme.osApplied': 'System theme switched too',
+          'theme.osFailed': 'Could not switch the system theme; only the DSH theme changed',
           'theme.toLight': 'Switch to light mode',
           'theme.toDark': 'Switch to dark mode',
           'page.actions': 'What you can do',
@@ -1020,6 +1028,7 @@
         locateSession: true,
         scrollToTop: true,
         themeToggle: true,
+        themeToggleSystem: false,
         contentRendering: true,
         dualSend: false,
         workspacePrompts: true,
@@ -1048,6 +1057,7 @@
               locateSession: parsed.locateSession !== false,
               scrollToTop: parsed.scrollToTop !== false,
               themeToggle: parsed.themeToggle !== false,
+              themeToggleSystem: parsed.themeToggleSystem === true,
               contentRendering: parsed.contentRendering !== false,
               dualSend: parsed.dualSend === true,
               workspacePrompts: parsed.workspacePrompts !== false,
@@ -5979,13 +5989,39 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       }
 
       /**
+       * Standalone toast for installers outside the React tree (e.g. the theme
+       * toggle). Reuses the overlay's toast class so it looks native.
+       */
+      let standaloneToast = null;
+      function toastMessage(message) {
+        if (typeof message !== 'string' || message === '' || !hasDocumentSafe()) return;
+        if (standaloneToast !== null) standaloneToast.remove();
+        const node = document.createElement('div');
+        node.className = 'dsh-powerup-toast';
+        node.setAttribute('role', 'status');
+        node.textContent = message;
+        document.body.appendChild(node);
+        standaloneToast = node;
+        setTimeout(() => {
+          if (standaloneToast === node) standaloneToast = null;
+          node.remove();
+        }, 2400);
+      }
+
+      function hasDocumentSafe() {
+        return typeof document !== 'undefined' && document !== null && document.body !== null;
+      }
+
+      /**
        * DOM controller for a theme toggle button in the sidebar brand row (the
        * logoRow that also holds the collapsed-rail toggle). It reads the theme
        * service through ctx and flips the preference between `light` and `dark`,
        * showing a sun glyph in dark mode (click to go light) and a moon glyph in
        * light mode (click to go dark). Falls back to `prefers-color-scheme` via
        * the active theme's colorScheme when the preference is `system`.
-       * @param {{getTheme?: Function, setTheme?: Function, t?: Function, isEnabled?: Function}} deps
+       * When `applySystem` is enabled, the click also asks the Host to flip the
+       * operating system's light/dark mode and lets DSH follow the system.
+       * @param {{getTheme?: Function, setTheme?: Function, t?: Function, isEnabled?: Function, applySystem?: Function, notify?: Function}} deps
        */
       function createThemeToggleCore(deps) {
         const options = deps ?? {};
@@ -5993,6 +6029,8 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         const setTheme = typeof options.setTheme === 'function' ? options.setTheme : () => {};
         const t = typeof options.t === 'function' ? options.t : (key) => key;
         const isEnabled = typeof options.isEnabled === 'function' ? options.isEnabled : () => true;
+        const applySystem = typeof options.applySystem === 'function' ? options.applySystem : () => Promise.resolve({ ok: false });
+        const notify = typeof options.notify === 'function' ? options.notify : () => {};
 
         let button = null;
         let observer = null;
@@ -6057,7 +6095,24 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           button.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
-            setTheme(isDark() ? 'light' : 'dark');
+            const next = isDark() ? 'light' : 'dark';
+            if (getSettings().themeToggleSystem === true) {
+              void applySystem(next).then((result) => {
+                if (result?.ok === true) {
+                  // Host switched the OS theme; let DSH follow the system so both
+                  // palettes stay in sync.
+                  setTheme('system');
+                } else {
+                  setTheme(next);
+                  notify(t('theme.osFailed'));
+                }
+              }).catch(() => {
+                setTheme(next);
+                notify(t('theme.osFailed'));
+              });
+            } else {
+              setTheme(next);
+            }
             refresh();
           });
           refresh();
@@ -6113,6 +6168,16 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             },
             setTheme: (id) => {
               try { if (typeof theme.setTheme === 'function') theme.setTheme(id); } catch { /* ignore */ }
+            },
+            notify: toastMessage,
+            applySystem: (id) => {
+              const scheme = id === 'dark' ? 'dark' : 'light';
+              return fetch('/dsh-powerup/api/system-theme', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', accept: 'application/json' },
+                body: JSON.stringify({ scheme }),
+              }).then((response) => response.json().catch(() => ({ ok: false })))
+                .then((data) => ({ ok: data?.ok === true, supported: data?.supported === true }));
             },
           });
           scope.effect(() => {
@@ -11337,6 +11402,8 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           featureCard('themeToggle', QuickIcon, 'page.themeTitle', 'page.themeBrief', {
             descKey: 'page.themeDesc',
             howKey: 'page.themeHow',
+            detail: settingRow('themeToggleSystem', settings.themeToggleSystem === true,
+              t('page.themeSystemLabel'), t('page.themeSystemHint')),
           }),
           featureCard('launcher', LauncherIcon, 'page.launcherTitle', 'page.launcherBrief', {
             descKey: 'page.launcherDesc',

@@ -1450,7 +1450,7 @@ assert.ok(/'dsh-powerup-prompt-new dsh-powerup-req-create'[\s\S]{0,200}'progress
 // switches) wins. The legacy `enabled` flag migrates to `contextMenu`.
 const ALL_ON_SETTINGS = {
   contextMenu: true, launcher: true, sessionSwitch: true, jobStop: true,
-  update: true, locateSession: true, scrollToTop: true, themeToggle: true, contentRendering: true, dualSend: false, workspacePrompts: true,
+  update: true, locateSession: true, scrollToTop: true, themeToggle: true, themeToggleSystem: false, contentRendering: true, dualSend: false, workspacePrompts: true,
   taskProgress: true, taskProgressCooldown: 5, quickReplies: true, directAsk: true, directAskAutoTitle: false, oneClickEnable: true, oneClickRestart: true,
 };
 const savedGetItem = globalThis.localStorage.getItem;
@@ -1465,7 +1465,7 @@ globalThis.localStorage.getItem = () => JSON.stringify({
 });
 assert.deepEqual(update.readSettings(), {
   contextMenu: false, launcher: false, sessionSwitch: false, jobStop: false,
-  update: false, locateSession: false, scrollToTop: false, themeToggle: false, contentRendering: false, dualSend: true, workspacePrompts: false,
+  update: false, locateSession: false, scrollToTop: false, themeToggle: false, themeToggleSystem: false, contentRendering: false, dualSend: true, workspacePrompts: false,
   taskProgress: false, taskProgressCooldown: 5, quickReplies: false, directAsk: false, directAskAutoTitle: true, oneClickEnable: false, oneClickRestart: false,
 });
 globalThis.localStorage.getItem = savedGetItem;
@@ -2399,7 +2399,7 @@ const removeFailureResult = await host.__test.performSelfUpdate(
 assert.equal(removeFailureResult.ok, false);
 assert.equal(removeFailureResult.rolledBack, false);
 assert.equal(removeFailureResult.rollbackError, undefined);
-assert.equal(host.__test.SELF_VERSION, '0.19.15');
+assert.equal(host.__test.SELF_VERSION, '0.19.16');
 
 const installFailSpecs = [];
 const installFailManager = {
