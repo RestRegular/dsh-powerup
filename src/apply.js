@@ -47,13 +47,13 @@
         {
           slot: 'main',
           options: { key: 'powerup' },
-          component: () => h(PowerUpPage, { ctx }),
+          component: (props, ctx) => h(PowerUpPage, { ctx }),
           label: 'dsh-powerup: main page',
         },
         {
           slot: 'shell.overlay',
           options: { id: 'powerup-context-menu', order: 55 },
-          component: () => h(PowerUpOverlay, { ctx }),
+          component: (props, ctx) => h(PowerUpOverlay, { ctx }),
           label: 'dsh-powerup: context menu',
         },
         {
@@ -91,7 +91,7 @@
         {
           slot: 'conversation.input.right',
           options: { id: 'powerup-dual-send', order: 80 },
-          component: (props) => h(DualSendButtons, {
+          component: (props, ctx) => h(DualSendButtons, {
             ...props,
             ctx,
             t: (key, params) => translateCurrent(key, params),
@@ -101,7 +101,7 @@
         {
           slot: 'conversation.input.right',
           options: { id: 'powerup-direct-ask', order: 82 },
-          component: (props) => h(DirectAskButton, {
+          component: (props, ctx) => h(DirectAskButton, {
             ...props,
             ctx,
             t: (key, params) => translateCurrent(key, params),
@@ -111,7 +111,7 @@
         {
           slot: 'conversation.input.right',
           options: { id: 'powerup-quick-replies', order: 84 },
-          component: (props) => h(QuickReplies, {
+          component: (props, ctx) => h(QuickReplies, {
             ...props,
             ctx,
             t: (key, params) => translateCurrent(key, params),
@@ -132,7 +132,7 @@
         {
           slot: 'conversation.view',
           options: { id: 'powerup-settings', order: 20, label: () => translateCurrent('mask.viewTabLabel') },
-          component: (props) => h(WorkspaceSettingsView, { ...props, ctx }),
+          component: (props, ctx) => h(WorkspaceSettingsView, { ...props, ctx }),
           label: 'dsh-powerup: workspace settings view',
         },
         // The update control drives the built-in plugin manager through its
@@ -175,7 +175,7 @@
         const register = (slot, options, component, label) => {
           try {
             ctx.effect(
-              () => slots.inject(slot, () => slots.register({ name: slot, ...options }, component)),
+              () => slots.inject(slot, () => slots.register({ name: slot, ...options }, (props) => component(props, ctx))),
               label,
             );
           } catch (error) {

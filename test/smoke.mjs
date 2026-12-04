@@ -240,6 +240,16 @@ assert.ok(registrations.some((entry) => entry.options.name === 'conversation.ses
 assert.equal(bySlot.get('conversation.hero.options').options.id, 'powerup-prompts');
 assert.equal(bySlot.get('sidebar.panellist').options.id, 'powerup');
 assert.equal(bySlot.get('main').options.key, 'powerup');
+// Every registered component must render without a ReferenceError: the 0.19.17
+// refactor moved component closures out of apply(ctx), and a bare `ctx` in one
+// of them only throws when the host actually renders the slot (blank page).
+// Bridge-like entries legitimately return null (they are hidden publishers),
+// so the assertion is "does not throw and returns falsy-or-element".
+for (const { options, component } of registrations) {
+  const rendered = component({});
+  assert.ok(rendered === null || rendered === undefined || typeof rendered === 'object',
+    `component for ${options.name} (${options.id ?? options.key ?? ''}) renders`);
+}
 const overlayIds = registrations.filter((entry) => entry.options.name === 'shell.overlay').map((entry) => entry.options.id).sort();
 assert.deepEqual(overlayIds, ['powerup-context-menu', 'powerup-job-stop', 'powerup-plugin-update'], 'context menu, stop reason, and update overlay');
 assert.ok(registrations.some((entry) => entry.options.id === 'powerup-plugin-update'), 'plugin update overlay registered');
@@ -2399,7 +2409,7 @@ const removeFailureResult = await host.__test.performSelfUpdate(
 assert.equal(removeFailureResult.ok, false);
 assert.equal(removeFailureResult.rolledBack, false);
 assert.equal(removeFailureResult.rollbackError, undefined);
-assert.equal(host.__test.SELF_VERSION, '0.19.17');
+assert.equal(host.__test.SELF_VERSION, '0.19.18');
 
 const installFailSpecs = [];
 const installFailManager = {

@@ -98,7 +98,7 @@
       const requirementCreateDraft = { workspaceId: null, title: '', text: '', scope: 'current' };
       /** Fallback bucket when the hero cannot resolve an owning workspace yet. */
       const UNSCOPED_WORKSPACE = '__unscoped__';
-      const VERSION = '0.19.17';
+      const VERSION = '0.19.18';
       const MENU_GAP = 8;
       const MENU_WIDTH = 248;
       /** Reference scheme understood by the Host's `powerup_step_read` tool. */
@@ -12612,13 +12612,13 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         {
           slot: 'main',
           options: { key: 'powerup' },
-          component: () => h(PowerUpPage, { ctx }),
+          component: (props, ctx) => h(PowerUpPage, { ctx }),
           label: 'dsh-powerup: main page',
         },
         {
           slot: 'shell.overlay',
           options: { id: 'powerup-context-menu', order: 55 },
-          component: () => h(PowerUpOverlay, { ctx }),
+          component: (props, ctx) => h(PowerUpOverlay, { ctx }),
           label: 'dsh-powerup: context menu',
         },
         {
@@ -12656,7 +12656,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         {
           slot: 'conversation.input.right',
           options: { id: 'powerup-dual-send', order: 80 },
-          component: (props) => h(DualSendButtons, {
+          component: (props, ctx) => h(DualSendButtons, {
             ...props,
             ctx,
             t: (key, params) => translateCurrent(key, params),
@@ -12666,7 +12666,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         {
           slot: 'conversation.input.right',
           options: { id: 'powerup-direct-ask', order: 82 },
-          component: (props) => h(DirectAskButton, {
+          component: (props, ctx) => h(DirectAskButton, {
             ...props,
             ctx,
             t: (key, params) => translateCurrent(key, params),
@@ -12676,7 +12676,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         {
           slot: 'conversation.input.right',
           options: { id: 'powerup-quick-replies', order: 84 },
-          component: (props) => h(QuickReplies, {
+          component: (props, ctx) => h(QuickReplies, {
             ...props,
             ctx,
             t: (key, params) => translateCurrent(key, params),
@@ -12697,7 +12697,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         {
           slot: 'conversation.view',
           options: { id: 'powerup-settings', order: 20, label: () => translateCurrent('mask.viewTabLabel') },
-          component: (props) => h(WorkspaceSettingsView, { ...props, ctx }),
+          component: (props, ctx) => h(WorkspaceSettingsView, { ...props, ctx }),
           label: 'dsh-powerup: workspace settings view',
         },
         // The update control drives the built-in plugin manager through its
@@ -12740,7 +12740,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         const register = (slot, options, component, label) => {
           try {
             ctx.effect(
-              () => slots.inject(slot, () => slots.register({ name: slot, ...options }, component)),
+              () => slots.inject(slot, () => slots.register({ name: slot, ...options }, (props) => component(props, ctx))),
               label,
             );
           } catch (error) {
