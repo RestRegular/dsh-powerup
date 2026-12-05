@@ -24,10 +24,19 @@ registerHooks({
 // ---------------------------------------------------------------------------
 let hookCursor = 0;
 let hookState = [];
+/** Effect callbacks captured during the last render, so a test can run them. */
+let pendingEffects = [];
 
 function resetHooks() {
   hookCursor = 0;
   hookState = [];
+  pendingEffects = [];
+}
+
+/** Re-render without losing hook state (a second pass sees the updated state). */
+function beginRender() {
+  hookCursor = 0;
+  pendingEffects = [];
 }
 
 const React = {
@@ -48,7 +57,7 @@ const React = {
       hookState[index] = typeof next === 'function' ? next(hookState[index]) : next;
     }];
   },
-  useEffect() { hookCursor++; },
+  useEffect(fn, deps) { hookCursor++; pendingEffects.push({ fn, deps }); },
   useLayoutEffect() { hookCursor++; },
   useRef(initial) {
     const index = hookCursor++;
@@ -1438,6 +1447,81 @@ for (const key of ['quickReplies.insert']) {
   assert.ok(update.DICT.en[key] !== undefined, `en dictionary has ${key}`);
 }
 assert.ok(/function createComposerTakeover\(/u.test(source), 'direct-ask snapshots and restores the composer on takeover');
+{
+  // Direct ask borrows the real composer: opening stashes the session's own
+  // draft and blanks the box, closing writes the snapshot back. Exercise the
+  // three helpers the component is built on.
+  const { borrowComposerDraft, returnComposerDraft, writeComposerDraft } = update;
+  const calls = [];
+  const actions = {
+    setDraft(text) { calls.push(['setDraft', text]); },
+    persistDraft() { calls.push(['persistDraft']); },
+  };
+  const borrowed = borrowComposerDraft(actions, 'session draft\nsecond line');
+  assert.deepEqual(borrowed, { draft: 'session draft\nsecond line', blanked: true }, 'opening stashes the draft and blanks the box');
+  assert.deepEqual(calls, [['setDraft', ''], ['persistDraft']],
+    'the blank is written through setDraft and persisted, so a reload cannot resurrect it');
+  calls.length = 0;
+  assert.equal(returnComposerDraft(actions, borrowed), true, 'closing restores the snapshot');
+  assert.deepEqual(calls, [['setDraft', 'session draft\nsecond line'], ['persistDraft']],
+    'the restore writes the exact original text back and persists it');
+  calls.length = 0;
+  assert.equal(returnComposerDraft(actions, null), false, 'nothing to restore after a cleared snapshot');
+  assert.equal(writeComposerDraft(null, 'x'), false, 'a host without an input face is tolerated');
+  assert.equal(borrowComposerDraft(undefined, undefined).draft, '', 'a missing draft reads as empty');
+  const throwing = { setDraft() { throw new Error('locked'); }, persistDraft() { calls.push(['persistDraft']); } };
+  assert.equal(writeComposerDraft(throwing, 'x'), false, 'a locked composer is reported, not thrown');
+  assert.equal(calls.length, 0, 'a failed write never persists');
+  // The component must use the helpers rather than hand-rolling the writes, and
+  // must read the host face through a ref so the snapshot effect never re-runs
+  // mid-open (a re-run would restore, then re-stash the already-blanked box).
+  const toggleBody = /const toggle = useCallback\(\(\) => \{([\s\S]*?)\}, \[open\]\);/u.exec(source)?.[1] ?? '';
+  assert.ok(/borrowComposerDraft\(actionsRef\.current, draftRef\.current\)/u.test(toggleBody),
+    'opening direct ask stashes and blanks in the same click');
+  assert.ok(/restoreComposerDraft\(snap\)/u.test(source), 'closing direct ask restores the snapshot');
+  assert.ok(/const actionsRef = useRef\(inputActions\)/u.test(source),
+    'the host input face is read through a ref so the snapshot effect never re-runs mid-open');
+  assert.ok(!/inputActions\?\.setDraft\(''\)/u.test(source), 'direct ask never blanks the composer outside the borrow helper');
+}
+{
+  // End-to-end through the component: one click opens the panel, blanks the
+  // composer and stashes the text; the snapshot effect records the model; its
+  // cleanup on close writes the very same text back. Hooks are driven by hand
+  // because the double only counts them.
+  const directAsk = registrations.find((entry) => entry.options.id === 'powerup-direct-ask');
+  const live = [];
+  const inputActions = {
+    setDraft(text) { live.push(['setDraft', text]); },
+    persistDraft() { live.push(['persistDraft']); },
+  };
+  const render = () => directAsk.component({
+    sessionId: 'session-1',
+    inputActions,
+    useInput: (selector) => selector({ draft: 'the session draft', attachmentIds: [] }),
+  });
+  /** The registry wraps the real component; call through the wrapper element. */
+  // Each pass must restart the hook cursor: the double has no renderer, so a
+  // stale cursor would hand the component a different slot every time.
+  const renderInner = () => { beginRender(); const el = render(); return el.type(el.props); };
+  resetHooks();
+  const findButton = (tree) => tree?.props?.children?.find?.((child) => child?.type === 'button');
+  assert.equal(typeof findButton(renderInner())?.props?.onClick, 'function', 'the lightning button is rendered');
+  findButton(renderInner()).props.onClick();
+  assert.deepEqual(live, [['setDraft', ''], ['persistDraft']],
+    'opening direct ask blanks the composer and persists the blank in the same click');
+  // The state update above flipped `open`; render again so the snapshot effect
+  // sees it, then run that effect's cleanup as React would on close.
+  beginRender();
+  renderInner();
+  const snapshotEffect = pendingEffects.find(({ fn }) => String(fn).includes('restoreComposerDraft(snap)'));
+  assert.ok(snapshotEffect !== undefined, 'the snapshot/restore effect is mounted while open');
+  live.length = 0;
+  const cleanup = snapshotEffect.fn();
+  assert.equal(typeof cleanup, 'function', 'the effect returns its restore cleanup');
+  cleanup();
+  assert.deepEqual(live, [['setDraft', 'the session draft'], ['persistDraft']],
+    'closing direct ask writes the snapshotted session draft back');
+}
 assert.ok(/seat\.addEventListener\('click', onPointer, true\)/u.test(source), 'direct-ask intercepts the host Send button in capture phase');
 assert.ok(/document\.addEventListener\('keydown', onKey, true\)/u.test(source), 'direct-ask intercepts host Enter in capture phase');
 assert.ok(!/dsh-powerup-directask-composer/u.test(source), 'direct-ask no longer renders its own composer');
@@ -2442,7 +2526,8 @@ const removeFailureResult = await host.__test.performSelfUpdate(
 assert.equal(removeFailureResult.ok, false);
 assert.equal(removeFailureResult.rolledBack, false);
 assert.equal(removeFailureResult.rollbackError, undefined);
-assert.equal(host.__test.SELF_VERSION, '0.19.20');
+assert.equal(host.__test.SELF_VERSION, JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version,
+  'the Host half reports the package version it was loaded from');
 
 const installFailSpecs = [];
 const installFailManager = {

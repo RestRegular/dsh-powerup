@@ -65,6 +65,53 @@
       }
 
       /**
+       * Write one composer draft through the host's own edit + persistence path.
+       * `setDraft` is the revision-guarded edit; `persistDraft` makes the write
+       * survive a reload, so neither the blanked box nor a stale restore can be
+       * resurrected from the stored draft. Older hosts without the persistence
+       * face still get the edit.
+       * @param {object} actions - the slot's `inputActions`
+       * @param {string} text - the draft to write
+       * @returns {boolean} whether the host accepted the write
+       */
+      function writeComposerDraft(actions, text) {
+        if (typeof text !== 'string' || typeof actions?.setDraft !== 'function') return false;
+        try {
+          actions.setDraft(text);
+          if (typeof actions.persistDraft === 'function') actions.persistDraft();
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      /**
+       * Take the composer draft for the light Q&A panel: stash the session's own
+       * text and blank the box in ONE gesture, so the panel never opens over
+       * text that belongs to the session (the reused box must start empty).
+       * @param {object} actions - the slot's `inputActions`
+       * @param {string} currentDraft - the draft as the panel sees it right now
+       * @returns {{draft: string, blanked: boolean}} the snapshot to restore later
+       */
+      function borrowComposerDraft(actions, currentDraft) {
+        const draft = typeof currentDraft === 'string' ? currentDraft : '';
+        return { draft, blanked: writeComposerDraft(actions, '') };
+      }
+
+      /**
+       * Give the borrowed draft back when the panel closes. Anything typed into
+       * the box for the Q&A in the meantime is dropped on purpose: it belonged
+       * to the panel, not to the session.
+       * @param {object} actions - the slot's `inputActions`
+       * @param {{draft: string}|null} snapshot - what {@link borrowComposerDraft} returned
+       * @returns {boolean} whether the host accepted the restore
+       */
+      function returnComposerDraft(actions, snapshot) {
+        const draft = snapshot !== null && typeof snapshot?.draft === 'string' ? snapshot.draft : null;
+        return draft === null ? false : writeComposerDraft(actions, draft);
+      }
+
+      /**
        * Hide every other plugin's controls in the composer while Direct Ask is
        * open, and put them back byte-for-byte on close. Host controls (add file
        * / command, permission, model, send) and our lightning button are kept.
@@ -158,8 +205,22 @@
         const bottomRef = useRef(null);
         const sessionRef = useRef(sessionId);
         sessionRef.current = sessionId;
+        // Same reason as the input face below: a changing `ctx` identity must
+        // not re-run the snapshot effect, or its cleanup would restore the draft
+        // and the re-run would re-stash the wrong (already blanked) text.
+        const ctxRef = useRef(ctx);
+        ctxRef.current = ctx;
         const draftRef = useRef(draft);
         draftRef.current = draft;
+        // The host input face is read through a ref so the snapshot/restore
+        // effect never re-runs mid-open: a re-run would clean up (restoring the
+        // draft) and then re-stash the already-blanked box, losing the snapshot.
+        const actionsRef = useRef(inputActions);
+        actionsRef.current = inputActions;
+        /** Blank the real composer (the caller has already snapshotted the draft). */
+        const clearComposerDraft = useCallback(() => writeComposerDraft(actionsRef.current, ''), []);
+        /** Put the snapshotted draft back. */
+        const restoreComposerDraft = useCallback((snapshot) => returnComposerDraft(actionsRef.current, snapshot), []);
         const busyRef = useRef(false);
         busyRef.current = busy;
         const t = useCallback((key, params) => translateCurrent(key, params), []);
@@ -227,13 +288,40 @@
           };
         }, [open, seat]);
 
-        // Snapshot the composer on open; restore it verbatim on close. Also read
-        // files the user picks through the real composer's file input.
+        // The draft snapshot is taken (and the box blanked) by `toggle()`, in
+        // the opening click. This effect only adds the model selection, and its
+        // cleanup restores both on close. It deliberately keeps the snapshot
+        // instead of nulling it: the restore is idempotent, so a host that
+        // re-runs the effect (StrictMode-style) restores the same text again
+        // rather than re-borrowing the already-blanked box.
+        useEffect(() => {
+          if (!open) return undefined;
+          const modelDir = findModelDirectory(ctxRef.current, sessionRef.current);
+          const savedModel = modelDir === null ? null : copyModelSelection(modelDir.store.getSnapshot()?.current);
+          snapshotRef.current = { ...snapshotRef.current, modelDir, model: savedModel };
+          return () => {
+            const snap = snapshotRef.current;
+            if (snap === null) return;
+            // Put the session's own draft back; Q&A text typed meanwhile is
+            // deliberately dropped (it belonged to the panel, not the session).
+            restoreComposerDraft(snap);
+            // Restore the model that was selected before Direct Ask opened. The
+            // model directory writes through to the session on select, so a
+            // model changed while Q&A was open must be put back explicitly.
+            if (snap.model !== null && snap.modelDir !== null) {
+              const current = copyModelSelection(snap.modelDir.store.getSnapshot()?.current);
+              const changed = current === null || current.provider !== snap.model.provider
+                || current.model !== snap.model.model
+                || current.reasoningEffort !== snap.model.reasoningEffort;
+              if (changed) void snap.modelDir.select(snap.model).catch(() => { /* best effort restore */ });
+            }
+          };
+        }, [open, restoreComposerDraft]);
+
+        // Take the composer over while the panel is open, and read the files the
+        // user picks through the real composer's file input.
         useEffect(() => {
           if (!open || seat === null) return undefined;
-          const modelDir = findModelDirectory(ctx, sessionRef.current);
-          const savedModel = modelDir === null ? null : copyModelSelection(modelDir.store.getSnapshot()?.current);
-          snapshotRef.current = { draft: draftRef.current, modelDir, model: savedModel };
           attachSnapshotRef.current = attachmentIdsRef.current.slice();
           filesRef.current = [];
           const takeover = createComposerTakeover(seat);
@@ -258,26 +346,11 @@
             fileInput?.removeEventListener('change', onFiles, true);
             takeover.release();
             takeoverRef.current = null;
-            const snap = snapshotRef.current;
-            snapshotRef.current = null;
             filesRef.current = [];
-            if (snap !== null && typeof inputActions?.setDraft === 'function') {
-              inputActions.setDraft(snap.draft);
-            }
-            // Restore the model that was selected before Direct Ask opened. The
-            // model directory writes through to the session on select, so a
-            // model changed while Q&A was open must be put back explicitly.
-            if (snap !== null && snap.model !== null && snap.modelDir !== null) {
-              const current = copyModelSelection(snap.modelDir.store.getSnapshot()?.current);
-              const changed = current === null || current.provider !== snap.model.provider
-                || current.model !== snap.model.model
-                || current.reasoningEffort !== snap.model.reasoningEffort;
-              if (changed) void snap.modelDir.select(snap.model).catch(() => { /* best effort restore */ });
-            }
             pruneAddedAttachments();
             attachSnapshotRef.current = [];
           };
-        }, [open, seat, inputActions, pruneAddedAttachments, ctx]);
+        }, [open, seat, pruneAddedAttachments]);
 
         useEffect(() => {
           if (bottomRef.current !== null) bottomRef.current.scrollIntoView?.({ block: 'nearest' });
@@ -304,7 +377,7 @@
           setError('');
           setCopied(false);
           setActiveTab('chat');
-          if (typeof inputActions?.setDraft === 'function') inputActions.setDraft('');
+          clearComposerDraft();
           filesRef.current = [];
           pruneAddedAttachments();
           if (!conversation.title) {
@@ -344,7 +417,7 @@
           } finally {
             setBusy(false);
           }
-        }, [turns, t, conversation.title, settings.directAskAutoTitle, inputActions, updateTurns, pruneAddedAttachments]);
+        }, [turns, t, conversation.title, settings.directAskAutoTitle, clearComposerDraft, updateTurns, pruneAddedAttachments]);
 
         // Intercept the host Send button and plain Enter while Direct Ask is open.
         // Capture phase runs before React's bubble handler, so the message never
@@ -439,6 +512,30 @@
           persistHistory([]);
         }, [t, persistHistory]);
 
+        /**
+         * Open or close the panel in one gesture.
+         *
+         * Opening takes the snapshot and blanks the composer immediately — not
+         * one render later — so the click never leaves the session's own text
+         * sitting in the box the panel is about to reuse. Closing just flips
+         * the flag; the snapshot effect's cleanup restores the draft, the
+         * model and the attachments it borrowed.
+         */
+        const toggle = useCallback(() => {
+          if (open) { setOpen(false); return; }
+          // Stash + blank in this very click, so the reused box is empty before
+          // the panel paints. The effect only fills in the model selection.
+          snapshotRef.current = { ...borrowComposerDraft(actionsRef.current, draftRef.current), modelDir: null, model: null };
+          setOpen(true);
+        }, [open]);
+
+        // Turning the feature off while the panel is open must not leave the
+        // composer blanked with no button to close it: flipping `open` runs the
+        // snapshot cleanup, which gives the session its draft back.
+        useEffect(() => {
+          if (settings.directAsk === false && open) setOpen(false);
+        }, [settings.directAsk, open]);
+
         if (settings.directAsk === false) return null;
 
         const lightning = h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, 'aria-hidden': 'true' },
@@ -451,7 +548,7 @@
           className: 'dsh-powerup-directask-btn' + (open ? ' on' : ''),
           title: t('directAsk.hint'),
           'aria-label': t('directAsk.label'),
-          onClick: () => setOpen((v) => !v),
+          onClick: toggle,
         }, lightning);
 
         const dialog = !open || geo === null ? null : h('div', {

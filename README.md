@@ -530,7 +530,10 @@ the send button all work as usual, but their effects are scoped to the Q&A only:
 sending answers here (never writes to the session), picked files become Q&A
 context, permissions are inert, and the chosen model drives the answer. The
 composer is snapshotted on open and **restored exactly** on close, including its
-draft and attachments. It supports **continuous multi-turn Q&A** with **Chat**
+draft and attachments: the session's own draft is stashed and the box blanked in
+the same click that opens the panel (so the panel never opens over text that
+belongs to the session), and the snapshot is written back — and persisted — on
+close. It supports **continuous multi-turn Q&A** with **Chat**
 and **History** tabs. History is stored per **conversation**, each with an
 inline-editable title; a settings toggle can generate that title from the first
 message via one tiny, token-capped request. Messages appear immediately as
