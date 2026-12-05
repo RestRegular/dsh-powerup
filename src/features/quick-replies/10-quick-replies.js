@@ -58,12 +58,17 @@
        * the composer card. Any user message (host send button, Enter, or one of
        * these buttons) clears them through the Host route.
        */
-      function QuickReplies({ sessionId, ctx, t: translate }) {
+      function QuickReplies({ sessionId, inputActions, useInput, ctx, t: translate }) {
         const settings = useSettings();
         const ownerId = quickOwnerId(sessionId);
         const ownerRef = useRef(ownerId);
         ownerRef.current = ownerId;
         const [container, setContainer] = useState(null);
+        // The live composer draft, used only by the insert fallback when the
+        // host exposes no insertion face.
+        const draft = typeof useInput === 'function' ? useInput((value) => value?.draft) : '';
+        const draftRef = useRef('');
+        draftRef.current = typeof draft === 'string' ? draft : '';
         const cached = ownerId !== '' ? quickRepliesCache.get(ownerId) : undefined;
         const [state, setState] = useState(() => ({
           options: cached?.options ?? [],
@@ -200,18 +205,71 @@
           clear();
         }, [ctx, clear]);
 
+        /**
+         * Drop one option into the composer as text instead of sending it.
+         * Insertion is not a message, so the options stay in place; they are
+         * still retired by the send paths above.
+         */
+        const insert = useCallback((option) => {
+          const value = typeof option?.message === 'string' ? option.message.trim() : '';
+          if (value === '') return;
+          const actions = inputActions ?? bridge.inputActions;
+          const done = () => {
+            try { actions?.persistDraft?.(); } catch { /* best effort */ }
+            try { actions?.focus?.(); } catch { /* best effort */ }
+            toastMessage(translate('toast.inserted'));
+          };
+          if (actions !== null && actions !== undefined
+            && typeof actions.captureInsertion === 'function' && typeof actions.insertText === 'function') {
+            try {
+              const span = actions.captureInsertion();
+              if (actions.insertText(value, span) === true) {
+                done();
+                return;
+              }
+            } catch {
+              /* Fall through to the draft fallback. */
+            }
+          }
+          if (actions !== null && actions !== undefined && typeof actions.setDraft === 'function') {
+            try {
+              const current = draftRef.current;
+              const next = current.trim() === '' ? value : `${current.replace(/\s+$/u, '')}\n${value}`;
+              actions.setDraft(next);
+              done();
+              return;
+            } catch {
+              /* Fall through to the clipboard. */
+            }
+          }
+          void copyText(value).catch(() => { /* clipboard may be blocked */ });
+          toastMessage(translate('toast.insertFallback'));
+        }, [inputActions, translate]);
+
         const options = state.options;
         if (container === null || options.length === 0) return null;
         const content = h('div', { className: 'dsh-powerup-quick-replies' },
           h('span', { className: 'dsh-powerup-quick-replies-label' }, translate('quickReplies.title')),
-          options.map((option, index) => h('button', {
-            type: 'button',
+          options.map((option, index) => h('div', {
             key: `${option.label}-${index}`,
-            className: 'dsh-powerup-quick-reply',
-            title: option.message,
-            onMouseDown: (event) => event.preventDefault(),
-            onClick: () => pick(option),
-          }, option.label)),
+            className: 'dsh-powerup-quick-reply-row',
+          },
+            h('button', {
+              type: 'button',
+              className: 'dsh-powerup-quick-reply',
+              title: option.message,
+              onMouseDown: (event) => event.preventDefault(),
+              onClick: () => pick(option),
+            }, option.label),
+            h('button', {
+              type: 'button',
+              className: 'dsh-powerup-quick-reply-insert',
+              title: translate('quickReplies.insert'),
+              'aria-label': translate('quickReplies.insert'),
+              onMouseDown: (event) => event.preventDefault(),
+              onClick: () => insert(option),
+            }, h(ComposerIcon, { size: 14 })),
+          )),
         );
         return createPortal !== null ? createPortal(content, container) : content;
       }

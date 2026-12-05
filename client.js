@@ -98,14 +98,13 @@
       const requirementCreateDraft = { workspaceId: null, title: '', text: '', scope: 'current' };
       /** Fallback bucket when the hero cannot resolve an owning workspace yet. */
       const UNSCOPED_WORKSPACE = '__unscoped__';
-      const VERSION = '0.19.19';
+      const VERSION = '0.19.20';
       const MENU_GAP = 8;
       const MENU_WIDTH = 248;
       /** Reference scheme understood by the Host's `powerup_step_read` tool. */
       const STEP_REF_PREFIX = 'dsh-step:';
       /** How long a one-click update's completion panel stays open when nothing restarts. */
       const ONE_CLICK_AUTO_CLOSE_MS = 4000;
-
       // ------------------------------------------------------------------
       // Dictionaries
       // ------------------------------------------------------------------
@@ -188,10 +187,11 @@
           'page.dualSendDesc': '在输入框右侧增加两个发送按钮：普通发送（等待/排队）与插话发送（立即打断当前生成）。快捷键 Enter 固定为等待发送、Ctrl+Shift+Enter 固定为插话发送，不受系统「繁忙时发送行为」设置影响。',
           'page.dualSendHow': '启用后输入框里会出现两个按钮，鼠标悬停可看到各自说明；输入文字后按 Enter 排队发送，按 Ctrl+Shift+Enter 立即插话发送。',
           'page.quickRepliesTitle': '快捷回复选项',
-          'page.quickRepliesDesc': '允许 Agent 在回复后提供一组带文本的按钮选项。点击选项会立即把对应文本作为新消息发送，用户发出任意新消息（包括点击选项）后，这些选项会自动移除。',
-          'page.quickRepliesHow': 'Agent 通过 powerup_quick_replies 工具发布选项；选项竖向排列在最后一条助手消息的复制/点赞按钮上方，点击即可快速回复。',
+          'page.quickRepliesDesc': '允许 Agent 在回复后提供一组带文本的按钮选项。点击选项会立即把对应文本作为新消息发送，用户发出任意新消息（包括点击选项）后，这些选项会自动移除。每个选项右侧还有一个「填入输入框」按钮：只把文本写进输入框、不发送，便于先修改再发出，此时选项会保留。',
+          'page.quickRepliesHow': 'Agent 通过 powerup_quick_replies 工具发布选项；选项竖向排列在最后一条助手消息的复制/点赞按钮上方。点选项本体直接发送，点右侧小按钮只填入输入框，可继续编辑后自行发送。',
           'quickReplies.title': '快捷回复',
           'quickReplies.hint': '选择一个选项快速发送',
+          'quickReplies.insert': '填入输入框（不发送）',
           'mask.tab': '内容屏蔽',
           'mask.tabFeatures': '功能',
           'mask.tabWorkspace': '工作区设置',
@@ -875,10 +875,11 @@
           'page.taskProgressCooldown': 'Refresh cooldown (seconds)',
           'page.taskProgressCooldownHint': 'Minimum gap between refreshes to avoid accidental clicks; 0 disables the limit.',
           'page.quickRepliesTitle': 'Quick reply options',
-          'page.quickRepliesDesc': 'Let the Agent offer a short list of text buttons after its reply. Tapping one sends its text as a new message immediately; the options are removed automatically once the user sends any message (including tapping an option).',
-          'page.quickRepliesHow': 'The Agent publishes options through the powerup_quick_replies tool; they stack vertically above the copy/like buttons of the last assistant message.',
+          'page.quickRepliesDesc': 'Let the Agent offer a short list of text buttons after its reply. Tapping one sends its text as a new message immediately; the options are removed automatically once the user sends any message (including tapping an option). Each option also has an insert button that only writes its text into the composer — nothing is sent, so the options stay until you send something.',
+          'page.quickRepliesHow': 'The Agent publishes options through the powerup_quick_replies tool; they stack vertically above the copy/like buttons of the last assistant message. Tap the option itself to send it, or the small button beside it to fill the composer and edit first.',
           'quickReplies.title': 'Quick replies',
           'quickReplies.hint': 'Pick an option to send it right away',
+          'quickReplies.insert': 'Insert into the composer (does not send)',
           'progress.title': 'Task progress',
           'progress.label': 'Progress',
           'progress.subtitle': 'Generated in the background by this session model',
@@ -1040,7 +1041,6 @@
           return format(table[key] ?? DICT.en[key] ?? key, params);
         };
       }
-
       // ------------------------------------------------------------------
       // Settings store (localStorage, per browser)
       // ------------------------------------------------------------------
@@ -4745,10 +4745,14 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
 .dsh-powerup-quick-replies-mount{display:block;width:100%}
 .dsh-powerup-quick-replies{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:4px 0 8px;max-width:100%}
 .dsh-powerup-quick-replies-label{font-size:11px;line-height:16px;color:var(--dsw-alias-label-caption)}
+.dsh-powerup-quick-reply-row{display:flex;align-items:flex-start;gap:4px;max-width:100%;min-width:0}
 .dsh-powerup-quick-reply{display:block;max-width:100%;padding:6px 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-primary));font:inherit;font-size:12px;line-height:18px;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer;transition:background .12s ease,border-color .12s ease,transform .12s ease}
 .dsh-powerup-quick-reply:hover{background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-brand-primary,var(--dsw-alias-border-l3));transform:translateX(2px)}
 .dsh-powerup-quick-reply:disabled{opacity:.5;cursor:not-allowed;transform:none}
 .dsh-powerup-quick-reply:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+.dsh-powerup-quick-reply-insert{flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:30px;padding:0;border:.5px solid transparent;border-radius:8px;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;cursor:pointer;transition:background .12s ease,color .12s ease,border-color .12s ease}
+.dsh-powerup-quick-reply-insert:hover{background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.dsh-powerup-quick-reply-insert:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 `;
 
       const PROMPTS_CSS = `
@@ -10833,12 +10837,17 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
        * the composer card. Any user message (host send button, Enter, or one of
        * these buttons) clears them through the Host route.
        */
-      function QuickReplies({ sessionId, ctx, t: translate }) {
+      function QuickReplies({ sessionId, inputActions, useInput, ctx, t: translate }) {
         const settings = useSettings();
         const ownerId = quickOwnerId(sessionId);
         const ownerRef = useRef(ownerId);
         ownerRef.current = ownerId;
         const [container, setContainer] = useState(null);
+        // The live composer draft, used only by the insert fallback when the
+        // host exposes no insertion face.
+        const draft = typeof useInput === 'function' ? useInput((value) => value?.draft) : '';
+        const draftRef = useRef('');
+        draftRef.current = typeof draft === 'string' ? draft : '';
         const cached = ownerId !== '' ? quickRepliesCache.get(ownerId) : undefined;
         const [state, setState] = useState(() => ({
           options: cached?.options ?? [],
@@ -10975,18 +10984,71 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           clear();
         }, [ctx, clear]);
 
+        /**
+         * Drop one option into the composer as text instead of sending it.
+         * Insertion is not a message, so the options stay in place; they are
+         * still retired by the send paths above.
+         */
+        const insert = useCallback((option) => {
+          const value = typeof option?.message === 'string' ? option.message.trim() : '';
+          if (value === '') return;
+          const actions = inputActions ?? bridge.inputActions;
+          const done = () => {
+            try { actions?.persistDraft?.(); } catch { /* best effort */ }
+            try { actions?.focus?.(); } catch { /* best effort */ }
+            toastMessage(translate('toast.inserted'));
+          };
+          if (actions !== null && actions !== undefined
+            && typeof actions.captureInsertion === 'function' && typeof actions.insertText === 'function') {
+            try {
+              const span = actions.captureInsertion();
+              if (actions.insertText(value, span) === true) {
+                done();
+                return;
+              }
+            } catch {
+              /* Fall through to the draft fallback. */
+            }
+          }
+          if (actions !== null && actions !== undefined && typeof actions.setDraft === 'function') {
+            try {
+              const current = draftRef.current;
+              const next = current.trim() === '' ? value : `${current.replace(/\s+$/u, '')}\n${value}`;
+              actions.setDraft(next);
+              done();
+              return;
+            } catch {
+              /* Fall through to the clipboard. */
+            }
+          }
+          void copyText(value).catch(() => { /* clipboard may be blocked */ });
+          toastMessage(translate('toast.insertFallback'));
+        }, [inputActions, translate]);
+
         const options = state.options;
         if (container === null || options.length === 0) return null;
         const content = h('div', { className: 'dsh-powerup-quick-replies' },
           h('span', { className: 'dsh-powerup-quick-replies-label' }, translate('quickReplies.title')),
-          options.map((option, index) => h('button', {
-            type: 'button',
+          options.map((option, index) => h('div', {
             key: `${option.label}-${index}`,
-            className: 'dsh-powerup-quick-reply',
-            title: option.message,
-            onMouseDown: (event) => event.preventDefault(),
-            onClick: () => pick(option),
-          }, option.label)),
+            className: 'dsh-powerup-quick-reply-row',
+          },
+            h('button', {
+              type: 'button',
+              className: 'dsh-powerup-quick-reply',
+              title: option.message,
+              onMouseDown: (event) => event.preventDefault(),
+              onClick: () => pick(option),
+            }, option.label),
+            h('button', {
+              type: 'button',
+              className: 'dsh-powerup-quick-reply-insert',
+              title: translate('quickReplies.insert'),
+              'aria-label': translate('quickReplies.insert'),
+              onMouseDown: (event) => event.preventDefault(),
+              onClick: () => insert(option),
+            }, h(ComposerIcon, { size: 14 })),
+          )),
         );
         return createPortal !== null ? createPortal(content, container) : content;
       }

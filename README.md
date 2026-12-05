@@ -135,6 +135,11 @@ setup.
 - **What a tap does.** Tapping an option sends its `message` as a normal user
   message through the session controller. It is a real message: it enters the
   transcript and the Agent responds to it.
+- **Insert instead of send.** Each option has a small button beside it. It only
+  writes the option's `message` into the composer (appending to whatever is
+  already typed, as one undo step), so the text can be edited before sending.
+  Inserting sends nothing, so the options stay on screen; the next real send
+  retires them like any other message.
 - **When they clear.** The options disappear as soon as the user sends *any*
   message — tapping an option, pressing Enter in the composer, or clicking the
   host's Send button. The Agent can also pass an empty `options` array to clear
@@ -568,6 +573,13 @@ capture-phase click listener on the host Send button and a capture-phase keydown
 listener on Enter clear the options through the Host (version-guarded), so any
 user message retires them; tapping an option sends it via `session.prompt` and
 clears them the same way.
+
+The insert button only fills the composer: it uses the slot's `inputActions`
+(`captureInsertion` + `insertText`, the same revision-guarded path the prompt
+picker uses) and falls back to `setDraft` with the current `useInput` draft when
+the host exposes no insertion face. It persists the draft and focuses the
+composer, shows the shared "inserted" toast, and deliberately skips both
+`session.prompt` and the version-guarded clear so the options remain.
 
 Disabling the feature is a real teardown, not just visual hiding: the Client
 POSTs the switch to the Host, whose controller unregisters the tool and disposes

@@ -80,10 +80,11 @@
           'page.dualSendDesc': '在输入框右侧增加两个发送按钮：普通发送（等待/排队）与插话发送（立即打断当前生成）。快捷键 Enter 固定为等待发送、Ctrl+Shift+Enter 固定为插话发送，不受系统「繁忙时发送行为」设置影响。',
           'page.dualSendHow': '启用后输入框里会出现两个按钮，鼠标悬停可看到各自说明；输入文字后按 Enter 排队发送，按 Ctrl+Shift+Enter 立即插话发送。',
           'page.quickRepliesTitle': '快捷回复选项',
-          'page.quickRepliesDesc': '允许 Agent 在回复后提供一组带文本的按钮选项。点击选项会立即把对应文本作为新消息发送，用户发出任意新消息（包括点击选项）后，这些选项会自动移除。',
-          'page.quickRepliesHow': 'Agent 通过 powerup_quick_replies 工具发布选项；选项竖向排列在最后一条助手消息的复制/点赞按钮上方，点击即可快速回复。',
+          'page.quickRepliesDesc': '允许 Agent 在回复后提供一组带文本的按钮选项。点击选项会立即把对应文本作为新消息发送，用户发出任意新消息（包括点击选项）后，这些选项会自动移除。每个选项右侧还有一个「填入输入框」按钮：只把文本写进输入框、不发送，便于先修改再发出，此时选项会保留。',
+          'page.quickRepliesHow': 'Agent 通过 powerup_quick_replies 工具发布选项；选项竖向排列在最后一条助手消息的复制/点赞按钮上方。点选项本体直接发送，点右侧小按钮只填入输入框，可继续编辑后自行发送。',
           'quickReplies.title': '快捷回复',
           'quickReplies.hint': '选择一个选项快速发送',
+          'quickReplies.insert': '填入输入框（不发送）',
           'mask.tab': '内容屏蔽',
           'mask.tabFeatures': '功能',
           'mask.tabWorkspace': '工作区设置',
@@ -767,10 +768,11 @@
           'page.taskProgressCooldown': 'Refresh cooldown (seconds)',
           'page.taskProgressCooldownHint': 'Minimum gap between refreshes to avoid accidental clicks; 0 disables the limit.',
           'page.quickRepliesTitle': 'Quick reply options',
-          'page.quickRepliesDesc': 'Let the Agent offer a short list of text buttons after its reply. Tapping one sends its text as a new message immediately; the options are removed automatically once the user sends any message (including tapping an option).',
-          'page.quickRepliesHow': 'The Agent publishes options through the powerup_quick_replies tool; they stack vertically above the copy/like buttons of the last assistant message.',
+          'page.quickRepliesDesc': 'Let the Agent offer a short list of text buttons after its reply. Tapping one sends its text as a new message immediately; the options are removed automatically once the user sends any message (including tapping an option). Each option also has an insert button that only writes its text into the composer — nothing is sent, so the options stay until you send something.',
+          'page.quickRepliesHow': 'The Agent publishes options through the powerup_quick_replies tool; they stack vertically above the copy/like buttons of the last assistant message. Tap the option itself to send it, or the small button beside it to fill the composer and edit first.',
           'quickReplies.title': 'Quick replies',
           'quickReplies.hint': 'Pick an option to send it right away',
+          'quickReplies.insert': 'Insert into the composer (does not send)',
           'progress.title': 'Task progress',
           'progress.label': 'Progress',
           'progress.subtitle': 'Generated in the background by this session model',
@@ -932,4 +934,3 @@
           return format(table[key] ?? DICT.en[key] ?? key, params);
         };
       }
-

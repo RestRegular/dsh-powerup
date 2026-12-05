@@ -1424,6 +1424,19 @@ assert.ok(/function findComposerSeat\(/u.test(source), 'direct-ask locates the r
 assert.ok(/function findLastTurnTail\(/u.test(source), 'quick replies locate the last assistant turn-tail');
 assert.ok(update.QUICK_REPLIES_CSS.includes('flex-direction:column'), 'quick replies stack vertically');
 assert.ok(/\[data-turn-tail\]/u.test(source), 'quick replies anchor to the host message action row');
+assert.ok(/dsh-powerup-quick-reply-insert/u.test(source) && /dsh-powerup-quick-reply-insert/u.test(update.QUICK_REPLIES_CSS),
+  'each quick reply carries an insert-only button beside the send button');
+const insertBody = /const insert = useCallback\(\(option\) => \{([\s\S]*?)\}, \[inputActions, translate\]\);/u.exec(source)?.[1] ?? '';
+assert.ok(/actions\.captureInsertion\(\)/u.test(insertBody) && /actions\.insertText\(value, span\)/u.test(insertBody),
+  'the insert button writes the option text into the composer through the host insertion face');
+assert.ok(/toastMessage\(translate\('toast\.inserted'\)\)/u.test(insertBody), 'inserting reports success through the shared toast');
+assert.ok(!/session\.prompt/u.test(insertBody) && !/clear\(\)/u.test(insertBody),
+  'inserting neither sends a message nor clears the options');
+assert.ok(/onClick: \(\) => insert\(option\)/u.test(source), 'the insert button never sends the message');
+for (const key of ['quickReplies.insert']) {
+  assert.ok(update.DICT.zh[key] !== undefined, `zh dictionary has ${key}`);
+  assert.ok(update.DICT.en[key] !== undefined, `en dictionary has ${key}`);
+}
 assert.ok(/function createComposerTakeover\(/u.test(source), 'direct-ask snapshots and restores the composer on takeover');
 assert.ok(/seat\.addEventListener\('click', onPointer, true\)/u.test(source), 'direct-ask intercepts the host Send button in capture phase');
 assert.ok(/document\.addEventListener\('keydown', onKey, true\)/u.test(source), 'direct-ask intercepts host Enter in capture phase');
@@ -2429,7 +2442,7 @@ const removeFailureResult = await host.__test.performSelfUpdate(
 assert.equal(removeFailureResult.ok, false);
 assert.equal(removeFailureResult.rolledBack, false);
 assert.equal(removeFailureResult.rollbackError, undefined);
-assert.equal(host.__test.SELF_VERSION, '0.19.19');
+assert.equal(host.__test.SELF_VERSION, '0.19.20');
 
 const installFailSpecs = [];
 const installFailManager = {
