@@ -3,6 +3,7 @@
       // ------------------------------------------------------------------
       const PLUGIN_REGISTRY_MEMORY_KEY = 'dsh.plugin-manager.install-registry';
       const POWERUP_REGISTRY_KEY = 'dsh-powerup:update-registry:v1';
+      const INSTALL_MODE_KEY = 'dsh-powerup:install-mode:v1';
       const PENDING_RESTART_KEY = 'dsh-powerup:pending-restart:v1';
       const UPDATE_API = '/dsh-powerup/api/restart';
       /** Host route that closes the whole application. */
@@ -92,6 +93,55 @@
         } catch {
           /* A full or private store keeps the in-memory selection. */
         }
+      }
+
+      /**
+       * The install mode the user last chose in the dialog: whether the new
+       * copy is enabled automatically and whether a required restart happens
+       * without asking.
+       * @returns {{ enable: boolean, restart: boolean } | null} null when the
+       *   user never chose one, so the settings defaults apply.
+       */
+      function readInstallMode() {
+        try {
+          const raw = localStorage.getItem(INSTALL_MODE_KEY);
+          if (typeof raw !== 'string' || raw === '') return null;
+          const parsed = JSON.parse(raw);
+          if (parsed === null || typeof parsed !== 'object') return null;
+          return { enable: parsed.enable !== false, restart: parsed.restart !== false };
+        } catch {
+          return null;
+        }
+      }
+
+      /**
+       * Remember the dialog's install mode for the next open.
+       * @param {{ enable?: boolean, restart?: boolean }} mode
+       */
+      function writeInstallMode(mode) {
+        try {
+          localStorage.setItem(INSTALL_MODE_KEY, JSON.stringify({
+            enable: mode?.enable !== false,
+            restart: mode?.restart !== false,
+          }));
+        } catch {
+          /* A full or private store keeps the in-memory choice. */
+        }
+      }
+
+      /**
+       * The mode a freshly opened dialog starts from: the last choice, else the
+       * 能力增强 page's two defaults.
+       * @param {{ oneClickEnable?: boolean, oneClickRestart?: boolean }} settings
+       * @returns {{ enable: boolean, restart: boolean }}
+       */
+      function resolveInstallMode(settings) {
+        const remembered = readInstallMode();
+        if (remembered !== null) return remembered;
+        return {
+          enable: settings?.oneClickEnable !== false,
+          restart: settings?.oneClickRestart !== false,
+        };
       }
 
       /** Pending-restart records for this browser session (cleared by a real restart). */
@@ -464,17 +514,21 @@
       }
 
       /**
-       * Apply a one-click update's post-install defaults: enable the new copy,
-       * then restart, without asking. A skipped restart (setting off or an
-       * unsupported runtime) ends in `done` with `autoClose`, so the dialog can
-       * dismiss itself; enable/restart failures end in `done` without
-       * `autoClose` and carry their reason.
+       * Apply an automatic install mode after the bundle was written: enable the
+       * new copy and restart DSH, each only when the mode asks for it. The mode
+       * is the pair the dialog offered, so all four combinations behave:
+       * neither → stop at `done`; enable only → enable, no restart; restart only
+       * → restart without enabling; both → enable then restart.
+       * A restart that is skipped (mode off, nothing pending, unsupported
+       * runtime) ends in `done` with `autoClose`, so the dialog dismisses
+       * itself; an enable or restart failure ends in `done` without `autoClose`
+       * and carries its reason, and a failed enable stops before restarting.
        * @param {{
        *   manager: { setBundleEnabled: Function },
        *   name: string,
        *   installedVersion: string,
        *   restartRequired: boolean,
-       *   settings: { oneClickEnable?: boolean, oneClickRestart?: boolean },
+       *   mode: { enable?: boolean, restart?: boolean },
        *   apply: (patch: object) => void,
        *   isCurrent: () => boolean,
        *   recordPending: (entry: { name: string, version: string, reason: string }) => void,
@@ -484,12 +538,47 @@
        * }} input
        * @returns {Promise<void>}
        */
-      async function runOneClickUpdate(input) {
+      async function runInstallMode(input) {
         const {
-          manager, name, installedVersion, restartRequired, settings,
+          manager, name, installedVersion, restartRequired, mode,
           apply, isCurrent, recordPending, readRestartCapability, requestRestart, t,
         } = input;
-        if (settings.oneClickEnable === false) {
+        const autoEnable = mode?.enable !== false;
+        const autoRestart = mode?.restart !== false;
+        /**
+         * Restart DSH, or report why it could not happen.
+         * @param {boolean} enabled whether the new copy ended up enabled
+         */
+        const restartNow = async (enabled) => {
+          const restart = await readRestartCapability();
+          if (!isCurrent()) return;
+          if (restart.supported !== true) {
+            apply({
+              phase: 'done',
+              step: null,
+              installedVersion,
+              enabled,
+              restartSkipped: true,
+              restartUnsupported: restart.reason,
+              autoClose: true,
+            });
+            return;
+          }
+          apply({ phase: 'restarting', step: null, installedVersion, enabled, restarting: true });
+          try {
+            await requestRestart();
+          } catch (error) {
+            apply({
+              phase: 'done',
+              step: null,
+              installedVersion,
+              enabled,
+              restartError: errorText(error) || t('update.unknown'),
+              autoClose: false,
+            });
+          }
+        };
+        if (!autoEnable && !autoRestart) {
           apply({
             phase: 'done',
             step: null,
@@ -500,6 +589,26 @@
             skippedEnable: true,
             autoClose: true,
           });
+          return;
+        }
+        if (!autoEnable) {
+          // Nothing to enable: the installed copy stays disabled, so a restart
+          // only matters when the Host says the new files need one.
+          if (!restartRequired) {
+            apply({
+              phase: 'done',
+              step: null,
+              installedVersion,
+              enabled: false,
+              restartRequired: false,
+              restartSkipped: true,
+              skippedEnable: true,
+              autoClose: true,
+            });
+            return;
+          }
+          recordPending({ name, version: installedVersion, reason: '' });
+          await restartNow(false);
           return;
         }
         apply({ phase: 'working', step: 'enabling', installedVersion, restartRequired });
@@ -522,44 +631,25 @@
           });
           return;
         }
-        if (restartRequired || enabledValue.application === 'restart-required') {
+        const needsRestart = restartRequired || enabledValue.application === 'restart-required';
+        if (needsRestart) {
           recordPending({
             name,
             version: installedVersion,
             reason: enabledValue.restartReason ?? '',
           });
         }
-        if (settings.oneClickRestart === false) {
+        if (!autoRestart) {
           apply({ phase: 'done', step: null, installedVersion, enabled: true, restartSkipped: true, autoClose: true });
           return;
         }
-        const restart = await readRestartCapability();
-        if (!isCurrent()) return;
-        if (restart.supported !== true) {
-          apply({
-            phase: 'done',
-            step: null,
-            installedVersion,
-            enabled: true,
-            restartSkipped: true,
-            restartUnsupported: restart.reason,
-            autoClose: true,
-          });
+        if (!needsRestart) {
+          // The Host applied the change in place: restarting would only cost the
+          // user a session reload.
+          apply({ phase: 'done', step: null, installedVersion, enabled: true, restartSkipped: true, autoClose: true });
           return;
         }
-        apply({ phase: 'restarting', step: null, installedVersion, enabled: true, restarting: true });
-        try {
-          await requestRestart();
-        } catch (error) {
-          apply({
-            phase: 'done',
-            step: null,
-            installedVersion,
-            enabled: true,
-            restartError: errorText(error) || t('update.unknown'),
-            autoClose: false,
-          });
-        }
+        await restartNow(true);
       }
 
       /**
@@ -712,4 +802,3 @@
           button.setAttribute('data-state', idle ? 'idle' : 'pending');
         }
       }
-

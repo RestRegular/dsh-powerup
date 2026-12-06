@@ -2161,9 +2161,12 @@ for (const key of usedRestartKeys) {
 for (const key of [
   'page.oneClickTitle', 'page.oneClickDesc', 'page.oneClickEnable', 'page.oneClickEnableHint',
   'page.oneClickRestart', 'page.oneClickRestartHint',
-  'update.oneClick', 'update.oneClickTitle', 'update.oneClickHint', 'update.oneClickDefaults',
   'update.doneAutoClose', 'update.oneClickNoVersion',
   'update.oneClickEnableFailed', 'update.oneClickSkippedEnable', 'update.on', 'update.off',
+  'update.installNow', 'update.askInstall', 'update.askHint', 'update.autoHint',
+  'update.modeTitle', 'update.modeEnableLabel', 'update.modeRestartLabel',
+  'update.modeNone', 'update.modeRestart', 'update.modeEnable', 'update.modeBoth',
+  'update.modeRemembered', 'update.specVersionsHint', 'update.specUseLatest',
   'action.stepRef', 'action.stepRefHint', 'menu.stepRef', 'menu.noStepRef', 'toast.stepRefCopied',
 ]) {
   assert.ok(DICT.zh[key] !== undefined, `zh dictionary has ${key}`);
@@ -2230,6 +2233,28 @@ assert.equal(update.readRememberedRegistry(), null);
 assert.equal(update.readDefaultRegistry(), null);
 globalThis.localStorage.getItem = () => null;
 
+// Install mode: the dialog's own pair wins over the settings defaults, and it
+// survives a reopen through localStorage.
+assert.deepEqual(
+  update.resolveInstallMode({ oneClickEnable: false, oneClickRestart: true }),
+  { enable: false, restart: true },
+  'with nothing remembered the settings defaults seed the mode',
+);
+const savedModeSet = globalThis.localStorage.setItem;
+let storedMode = null;
+globalThis.localStorage.setItem = (key, value) => { storedMode = [key, value]; };
+update.writeInstallMode({ enable: false, restart: true });
+assert.equal(storedMode[0], 'dsh-powerup:install-mode:v1');
+globalThis.localStorage.setItem = savedModeSet;
+globalThis.localStorage.getItem = () => JSON.stringify({ enable: false, restart: true });
+assert.deepEqual(update.resolveInstallMode({ oneClickEnable: true, oneClickRestart: true }), { enable: false, restart: true }, 'the remembered pair beats the defaults');
+assert.deepEqual(update.readInstallMode(), { enable: false, restart: true });
+globalThis.localStorage.getItem = () => JSON.stringify({ enable: true, restart: false });
+assert.deepEqual(update.readInstallMode(), { enable: true, restart: false }, 'the two halves are independent');
+globalThis.localStorage.getItem = () => 'not json';
+assert.equal(update.readInstallMode(), null);
+globalThis.localStorage.getItem = () => null;
+
 const originalFetch = globalThis.fetch;
 let requestedUrl = null;
 globalThis.fetch = async (url) => {
@@ -2293,9 +2318,10 @@ await assert.rejects(
   /disk full/u,
 );
 
-// One-click update: after installing, apply the stored defaults without any
-// enable/restart question, and close the completion panel when nothing restarts.
-async function oneClickRun(settings, options = {}) {
+// Automatic install mode: after installing, apply the dialog's enable/restart
+// pair without any question, and close the completion panel when nothing
+// restarts. All four combinations are reachable.
+async function modeRun(mode, options = {}) {
   const applied = [];
   const pending = [];
   const calls = [];
@@ -2306,12 +2332,12 @@ async function oneClickRun(settings, options = {}) {
       return { ok: true, value: options.enableResult ?? { application: 'applied' } };
     },
   };
-  await update.runOneClickUpdate({
+  await update.runInstallMode({
     manager,
     name: '@acme/dsh-widget',
     installedVersion: '1.3.0',
     restartRequired: options.restartRequired === true,
-    settings,
+    mode,
     apply: (delta) => applied.push(delta),
     isCurrent: () => options.current ?? true,
     recordPending: (entry) => pending.push(entry),
@@ -2325,44 +2351,63 @@ async function oneClickRun(settings, options = {}) {
   return { applied, pending, calls };
 }
 
-const defaultsRun = await oneClickRun({ oneClickEnable: true, oneClickRestart: true });
-assert.deepEqual(defaultsRun.calls, [['enable', '@acme/dsh-widget', true], ['restart']], 'defaults enable and restart');
-assert.equal(defaultsRun.applied.at(-1).phase, 'restarting', 'the panel shows the restart, not a question');
+// Combination 1: enable + restart, with a restart the Host asks for.
+const bothRun = await modeRun({ enable: true, restart: true }, { restartRequired: true });
+assert.deepEqual(bothRun.calls, [['enable', '@acme/dsh-widget', true], ['restart']], 'enable+restart enables then restarts');
+assert.equal(bothRun.applied.at(-1).phase, 'restarting', 'the panel shows the restart, not a question');
 
-const noEnableRun = await oneClickRun({ oneClickEnable: false, oneClickRestart: true });
-assert.deepEqual(noEnableRun.calls, [], 'auto-enable off means no enable and no restart');
-assert.equal(noEnableRun.applied.at(-1).enabled, false);
-assert.equal(noEnableRun.applied.at(-1).skippedEnable, true);
-assert.equal(noEnableRun.applied.at(-1).autoClose, true, 'a completion panel that does not restart closes itself');
+// Combination 2: enable only.
+const enableOnlyRun = await modeRun({ enable: true, restart: false }, { restartRequired: true });
+assert.deepEqual(enableOnlyRun.calls, [['enable', '@acme/dsh-widget', true]], 'enable-only enables but never restarts');
+assert.equal(enableOnlyRun.applied.at(-1).restartSkipped, true);
+assert.equal(enableOnlyRun.applied.at(-1).autoClose, true);
 
-const noRestartRun = await oneClickRun({ oneClickEnable: true, oneClickRestart: false });
-assert.deepEqual(noRestartRun.calls, [['enable', '@acme/dsh-widget', true]], 'auto-restart off enables but does not restart');
-assert.equal(noRestartRun.applied.at(-1).restartSkipped, true);
-assert.equal(noRestartRun.applied.at(-1).autoClose, true);
+// Combination 3: restart only, without enabling.
+const restartOnlyRun = await modeRun({ enable: false, restart: true }, { restartRequired: true });
+assert.deepEqual(restartOnlyRun.calls, [['restart']], 'restart-only restarts without enabling');
+assert.deepEqual(restartOnlyRun.pending, [{ name: '@acme/dsh-widget', version: '1.3.0', reason: '' }], 'the restart-only path still marks the card');
+assert.equal(restartOnlyRun.applied.at(-1).phase, 'restarting');
+const restartOnlyIdleRun = await modeRun({ enable: false, restart: true });
+assert.deepEqual(restartOnlyIdleRun.calls, [], 'restart-only skips a restart nothing needs');
+assert.equal(restartOnlyIdleRun.applied.at(-1).skippedEnable, true);
+assert.equal(restartOnlyIdleRun.applied.at(-1).autoClose, true);
 
-const unsupportedRun = await oneClickRun(
-  { oneClickEnable: true, oneClickRestart: true },
-  { capability: { supported: false, reason: 'dsh web owns the process' } },
+// Combination 4: neither.
+const noneRun = await modeRun({ enable: false, restart: false });
+assert.deepEqual(noneRun.calls, [], 'install-only neither enables nor restarts');
+assert.equal(noneRun.applied.at(-1).enabled, false);
+assert.equal(noneRun.applied.at(-1).skippedEnable, true);
+assert.equal(noneRun.applied.at(-1).autoClose, true, 'a completion panel that does not restart closes itself');
+
+// A restart the Host applies in place is skipped even when the mode asks for it.
+const inPlaceRun = await modeRun({ enable: true, restart: true });
+assert.deepEqual(inPlaceRun.calls, [['enable', '@acme/dsh-widget', true]], 'no restart when the Host applied in place');
+assert.equal(inPlaceRun.applied.at(-1).restartSkipped, true);
+assert.equal(inPlaceRun.applied.at(-1).autoClose, true);
+
+const unsupportedRun = await modeRun(
+  { enable: true, restart: true },
+  { restartRequired: true, capability: { supported: false, reason: 'dsh web owns the process' } },
 );
 assert.equal(unsupportedRun.applied.at(-1).restartUnsupported, 'dsh web owns the process');
 assert.equal(unsupportedRun.applied.at(-1).autoClose, true);
 
-const enableFailRun = await oneClickRun({ oneClickEnable: true, oneClickRestart: true }, { enableError: 'plugin manager busy' });
+const enableFailRun = await modeRun({ enable: true, restart: true }, { restartRequired: true, enableError: 'plugin manager busy' });
 assert.equal(enableFailRun.applied.at(-1).enableError, 'plugin manager busy');
 assert.equal(enableFailRun.applied.at(-1).autoClose, false, 'an enable failure stays on screen');
 assert.deepEqual(enableFailRun.calls, [['enable', '@acme/dsh-widget', true]], 'a failed enable never restarts');
 
-const restartFailRun = await oneClickRun({ oneClickEnable: true, oneClickRestart: true }, { restartError: 'restart refused' });
+const restartFailRun = await modeRun({ enable: true, restart: true }, { restartRequired: true, restartError: 'restart refused' });
 assert.equal(restartFailRun.applied.at(-1).restartError, 'restart refused');
 assert.equal(restartFailRun.applied.at(-1).autoClose, false, 'a restart failure stays on screen');
 
-const pendingRun = await oneClickRun(
-  { oneClickEnable: true, oneClickRestart: true },
-  { restartRequired: true, enableResult: { application: 'restart-required', restartReason: 'new bundle files' } },
+const pendingRun = await modeRun(
+  { enable: true, restart: false },
+  { enableResult: { application: 'restart-required', restartReason: 'new bundle files' } },
 );
 assert.deepEqual(pendingRun.pending, [{ name: '@acme/dsh-widget', version: '1.3.0', reason: 'new bundle files' }], 'restart-required keeps the card marker');
 
-const staleRun = await oneClickRun({ oneClickEnable: true, oneClickRestart: true }, { current: false });
+const staleRun = await modeRun({ enable: true, restart: true }, { restartRequired: true, current: false });
 assert.deepEqual(staleRun.calls, [['enable', '@acme/dsh-widget', true]], 'a dialog replaced mid-flight stops before restarting');
 assert.equal(staleRun.applied.some((delta) => delta.phase === 'restarting'), false);
 

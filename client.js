@@ -154,14 +154,14 @@
           'page.how2': '在记录行上右键；在空白处右键可执行会话级操作。',
           'page.how3': '菜单支持 ↑ / ↓ 选择、Enter 执行、Esc 关闭。',
           'page.updateTitle': '插件安装',
-          'page.updateDesc': '在插件页为每个第三方已安装插件提供安装入口：从安装源读取版本，按输入框中的版本卸载旧版并按「添加插件」流程安装，完成后可立即启用并选择是否重启 DSH；也可以一键安装。',
-          'page.updateHow': '打开侧边栏的「插件」页，在「已安装插件」分组中点击卡片右侧的安装图标；在面板里输入或选择版本后点「一键安装」即可，并按下面的默认行为处理。',
-          'page.oneClickTitle': '一键安装',
-          'page.oneClickDesc': '在安装面板里点「一键安装」时，直接安装输入框中的版本，跳过「是否启用」和「是否重启」的询问。',
+          'page.updateDesc': '在插件页为每个第三方已安装插件提供安装入口：弹窗立即打开并在后台读取安装源里的版本，按输入框中的版本卸载旧版并按「添加插件」流程安装；安装方式可以自由组合自动启用与自动重启。',
+          'page.updateHow': '打开侧边栏的「插件」页，在「已安装插件」分组中点击卡片右侧的安装图标；面板打开后输入或选择版本，勾选安装方式里的两项再点「安装」即可直接完成，点「手动确认」则逐项询问。',
+          'page.oneClickTitle': '安装方式的默认值',
+          'page.oneClickDesc': '安装弹窗里的「安装方式」默认取这两项；你在弹窗里改过之后会记住那次的选择，这里只是第一次打开时的默认值。',
           'page.oneClickEnable': '自动启用新版本',
-          'page.oneClickEnableHint': '关闭后，一键安装只安装版本，保持停用，也不自动重启。',
-          'page.oneClickRestart': '自动重启 DSH',
-          'page.oneClickRestartHint': '关闭后，安装完成的提示会自动关闭。',
+          'page.oneClickEnableHint': '关闭后，默认只安装版本，保持停用；与「自动重启」各自独立，可以任意组合。',
+          'page.oneClickRestart': '需要时自动重启 DSH',
+          'page.oneClickRestartHint': '只有新版本确实需要重启时才重启；不需要时会直接完成并自动关闭面板。',
           'page.jobStopTitle': '后台任务停止原因',
           'page.jobStopDesc': '在会话顶部的后台任务面板里点停止按钮时，可以顺手填写停止原因；原因会附加在任务结束后注入会话的提示里。',
           'page.jobStopHow': '打开任意会话，点顶部的「后台任务」面板，在运行中的任务右侧点停止，填写原因（可留空）后确认。',
@@ -336,8 +336,21 @@
           'update.registryMirror': '中国大陆镜像源',
           'update.registryCustom': '自定义地址',
           'update.registryFrom': '版本列表来自 {registry}',
-          'update.start': '开始安装',
-          'update.installNewIntro': '输入要安装的插件包名或安装地址（支持 name@version、npm 包名或 git 链接），安装后插件保持停用，可在插件页手动启用。',
+          'update.installNow': '安装',
+          'update.askInstall': '手动确认',
+          'update.askHint': '安装后停下来询问是否启用、是否重启。',
+          'update.autoHint': '按当前安装方式直接完成：自动启用 {enable} · 自动重启 {restart}。',
+          'update.modeTitle': '安装方式',
+          'update.modeEnableLabel': '自动启用',
+          'update.modeRestartLabel': '需要时自动重启',
+          'update.modeNone': '只安装，保持停用，也不重启。',
+          'update.modeRestart': '只安装并重启（新版本仍保持停用）。',
+          'update.modeEnable': '安装后自动启用；新版本不需要重启时不会重启。',
+          'update.modeBoth': '安装后自动启用，需要重启时直接重启。',
+          'update.modeRemembered': '这组选择会被记住，下次打开沿用；设置页里的两项是初始默认值。',
+          'update.specVersionsHint': '该包在安装源里有 {count} 个版本，最新为 {version}。',
+          'update.specUseLatest': '填入 {version}',
+          'update.installNewIntro': '输入要安装的插件包名或安装地址（支持 name@version、npm 包名或 git 链接）。输入包名后会自动读取安装源里的版本，不会阻塞输入。',
           'update.installNewSpecLabel': '安装地址',
           'update.installNewSpecPlaceholder': '例如 @scope/pkg、@scope/pkg@1.2.3 或 git+https://…',
           'update.installNewStart': '安装',
@@ -397,15 +410,11 @@
           'update.doneRestart': '部分更改需要重启 DSH 后生效。',
           'update.doneAutoClose': '完成面板将在 {seconds} 秒后自动关闭。',
           'update.doneButton': '完成',
-          'update.oneClick': '一键安装',
-          'update.oneClickTitle': '一键安装',
-          'update.oneClickHint': '安装输入框中的版本 {version}，跳过「是否启用」和「是否重启」的询问。',
-          'update.oneClickDefaults': '自动启用：{enable} · 自动重启：{restart}。可在侧边栏「能力增强」页面修改。',
           'update.on': '开',
           'update.off': '关',
           'update.oneClickNoVersion': '请先输入或选择要安装的版本。',
-          'update.oneClickEnableFailed': '新版本已安装，但自动启用失败。请到「插件」页手动启用。',
-          'update.oneClickSkippedEnable': '已按设置保持停用；需要时到「插件」页启用。',
+          'update.oneClickEnableFailed': '新版本已安装，但自动启用失败，因此没有继续重启。请到「插件」页手动启用。',
+          'update.oneClickSkippedEnable': '已按当前安装方式保持停用；需要时到「插件」页启用。',
           'update.errorTitle': '安装失败',
           'update.rollbackOkTitle': '已恢复旧版本',
           'update.rollbackOkDesc': '安装失败，{name} 已自动回滚到 {version}，仍可继续使用。',
@@ -614,14 +623,14 @@
           'page.how2': 'Right-click a record row; right-click empty space for session actions.',
           'page.how3': 'Use ↑ / ↓ to move, Enter to run, Esc to close.',
           'page.updateTitle': 'Install plugins',
-          'page.updateDesc': 'Every third-party plugin on the Plugins page gains an install entry: read versions from a registry, install the version in the input through the Add plugin path (removing the old copy first), then enable and optionally restart DSH — or use one-click install.',
-          'page.updateHow': 'Open Plugins in the sidebar and click the install icon at the right of a card under Installed plugins; in the panel, type or choose a version and press One-click install to use the defaults below.',
-          'page.oneClickTitle': 'One-click install',
-          'page.oneClickDesc': 'One-click install installs the version in the input and skips both the enable and the restart questions.',
+          'page.updateDesc': 'Every third-party plugin on the Plugins page gains an install entry: the dialog opens immediately and reads the registry versions in the background, installs the version in the input through the Add plugin path (removing the old copy first), and its install mode combines auto-enable and auto-restart freely.',
+          'page.updateHow': 'Open Plugins in the sidebar and click the install icon at the right of a card under Installed plugins; type or choose a version, set the two install-mode switches, then press Install to finish directly — or Ask me to answer the enable and restart questions.',
+          'page.oneClickTitle': 'Install-mode defaults',
+          'page.oneClickDesc': 'The install dialog starts from these two rows; once you change the mode inside the dialog that choice is remembered and only the first open uses these defaults.',
           'page.oneClickEnable': 'Enable the new version automatically',
-          'page.oneClickEnableHint': 'When off, one-click install only installs the version, leaves it disabled, and does not restart.',
-          'page.oneClickRestart': 'Restart DSH automatically',
-          'page.oneClickRestartHint': 'When off, the install-complete panel closes itself.',
+          'page.oneClickEnableHint': 'When off, the default mode only installs the version and leaves it disabled; it is independent of auto-restart, so any combination works.',
+          'page.oneClickRestart': 'Restart DSH when needed',
+          'page.oneClickRestartHint': 'Only restarts when the new version really needs one; otherwise the panel completes and closes itself.',
           'page.jobStopTitle': 'Background job stop reason',
           'page.jobStopDesc': 'When you stop a running job from the background jobs panel in the session header, you can leave a reason; the reason is appended to the notice injected into the session when the job settles.',
           'page.jobStopHow': 'Open a session, expand the background jobs panel, press stop on a running job, type a reason (optional), then confirm.',
@@ -790,8 +799,21 @@
           'update.registryMirror': 'Mainland China mirror',
           'update.registryCustom': 'Custom address',
           'update.registryFrom': 'Versions came from {registry}',
-          'update.start': 'Install',
-          'update.installNewIntro': 'Enter the package name or install spec of a plugin to install (name@version, an npm name, or a git URL). The plugin installs disabled; enable it on the Plugins page.',
+          'update.installNow': 'Install',
+          'update.askInstall': 'Ask me',
+          'update.askHint': 'Stop after installing and ask about enabling and restarting.',
+          'update.autoHint': 'Finish with the current install mode: auto-enable {enable} · auto-restart {restart}.',
+          'update.modeTitle': 'Install mode',
+          'update.modeEnableLabel': 'Auto-enable',
+          'update.modeRestartLabel': 'Restart when needed',
+          'update.modeNone': 'Install only; leave it disabled and do not restart.',
+          'update.modeRestart': 'Install and restart only (the new version stays disabled).',
+          'update.modeEnable': 'Auto-enable after installing; no restart when the new version does not need one.',
+          'update.modeBoth': 'Auto-enable after installing, and restart directly when one is needed.',
+          'update.modeRemembered': 'This pair is remembered for the next open; the two rows on the settings page are the initial defaults.',
+          'update.specVersionsHint': 'The registry lists {count} versions for this package; the newest is {version}.',
+          'update.specUseLatest': 'Use {version}',
+          'update.installNewIntro': 'Enter the package name or install spec of a plugin to install (name@version, an npm name, or a git URL). Typing a package name reads its versions from the registry in the background; the field never blocks.',
           'update.installNewSpecLabel': 'Install spec',
           'update.installNewSpecPlaceholder': 'e.g. @scope/pkg, @scope/pkg@1.2.3, or git+https://…',
           'update.installNewStart': 'Install',
@@ -851,15 +873,11 @@
           'update.doneRestart': 'Some changes apply only after DSH restarts.',
           'update.doneAutoClose': 'This panel closes itself in {seconds} seconds.',
           'update.doneButton': 'Done',
-          'update.oneClick': 'One-click install',
-          'update.oneClickTitle': 'One-click install',
-          'update.oneClickHint': 'Installs the version in the input ({version}) and skips the enable and restart questions.',
-          'update.oneClickDefaults': 'Auto-enable: {enable} · Auto-restart: {restart}. Change these on the 能力增强 page.',
           'update.on': 'on',
           'update.off': 'off',
           'update.oneClickNoVersion': 'Type or choose a version to install first.',
-          'update.oneClickEnableFailed': 'The version is installed but could not be enabled. Enable it on the Plugins page.',
-          'update.oneClickSkippedEnable': 'Left disabled as configured; enable it on the Plugins page when ready.',
+          'update.oneClickEnableFailed': 'The version is installed but could not be enabled, so no restart followed. Enable it on the Plugins page.',
+          'update.oneClickSkippedEnable': 'Left disabled by the current install mode; enable it on the Plugins page when ready.',
           'update.errorTitle': 'Install failed',
           'update.rollbackOkTitle': 'Previous version restored',
           'update.rollbackOkDesc': 'The install failed, so {name} was rolled back to {version} and is ready to use.',
@@ -4947,6 +4965,11 @@ nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid]:hover [cl
 .dsh-powerup-update-quick-note{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:.5px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 26%,transparent);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-state-warn-tertiary)}
 .dsh-powerup-update-quick-note-title{display:flex;align-items:center;gap:6px;color:var(--dsw-alias-state-warn-label);font-size:12px;line-height:17px;font-weight:500}
 .dsh-powerup-update-quick-note .dsh-powerup-update-note{color:var(--dsw-alias-label-secondary)}
+.dsh-powerup-update-mode{display:flex;flex-wrap:wrap;gap:6px 18px;padding:2px 0 2px}
+.dsh-powerup-update-mode-item{display:inline-flex;align-items:center;gap:7px;cursor:pointer;color:var(--dsw-alias-label-primary);font-size:12.5px;line-height:18px}
+.dsh-powerup-update-mode-item input{flex:none;margin:0;accent-color:var(--dsw-alias-brand-primary)}
+.dsh-powerup-update-spec-hint{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dsh-powerup-update-spec-hint .dsh-powerup-update-ghost{height:26px;padding:0 8px;font-size:12px;line-height:18px;color:var(--dsw-alias-state-business-primary)}
 .dsh-powerup-update-close:focus-visible,.dsh-powerup-update-toggle:focus-visible,.dsh-powerup-update-version:focus-visible,.dsh-powerup-update-select-trigger:focus-visible,.dsh-powerup-update-option:focus-visible,.dsh-powerup-update-primary:focus-visible,.dsh-powerup-update-ghost:focus-visible,.dsh-powerup-update-quick:focus-visible,.dsh-powerup-update-button:focus-visible,.dsh-powerup-restart-action:focus-visible,.dsh-powerup-update-default:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 @media (max-width:680px){.dsh-powerup-page{padding:20px 16px 42px}.dsh-powerup-actions{grid-template-columns:minmax(0,1fr)}.dsh-powerup-hero-art{width:54px;height:54px}.dsh-powerup-hero h1{font-size:19px}.dsh-powerup-card-head{flex-wrap:wrap}.dsh-powerup-card-brief-row{gap:6px}.dsh-powerup-update-mask{padding:12px}.dsh-powerup-update-dialog{max-height:calc(100dvh - 24px)}.dsh-powerup-update-head{padding:18px 12px 10px 18px}.dsh-powerup-update-body{padding:0 18px 4px}.dsh-powerup-update-foot{padding:14px 18px 18px}}
 `;
@@ -7230,6 +7253,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       // ------------------------------------------------------------------
       const PLUGIN_REGISTRY_MEMORY_KEY = 'dsh.plugin-manager.install-registry';
       const POWERUP_REGISTRY_KEY = 'dsh-powerup:update-registry:v1';
+      const INSTALL_MODE_KEY = 'dsh-powerup:install-mode:v1';
       const PENDING_RESTART_KEY = 'dsh-powerup:pending-restart:v1';
       const UPDATE_API = '/dsh-powerup/api/restart';
       /** Host route that closes the whole application. */
@@ -7319,6 +7343,55 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         } catch {
           /* A full or private store keeps the in-memory selection. */
         }
+      }
+
+      /**
+       * The install mode the user last chose in the dialog: whether the new
+       * copy is enabled automatically and whether a required restart happens
+       * without asking.
+       * @returns {{ enable: boolean, restart: boolean } | null} null when the
+       *   user never chose one, so the settings defaults apply.
+       */
+      function readInstallMode() {
+        try {
+          const raw = localStorage.getItem(INSTALL_MODE_KEY);
+          if (typeof raw !== 'string' || raw === '') return null;
+          const parsed = JSON.parse(raw);
+          if (parsed === null || typeof parsed !== 'object') return null;
+          return { enable: parsed.enable !== false, restart: parsed.restart !== false };
+        } catch {
+          return null;
+        }
+      }
+
+      /**
+       * Remember the dialog's install mode for the next open.
+       * @param {{ enable?: boolean, restart?: boolean }} mode
+       */
+      function writeInstallMode(mode) {
+        try {
+          localStorage.setItem(INSTALL_MODE_KEY, JSON.stringify({
+            enable: mode?.enable !== false,
+            restart: mode?.restart !== false,
+          }));
+        } catch {
+          /* A full or private store keeps the in-memory choice. */
+        }
+      }
+
+      /**
+       * The mode a freshly opened dialog starts from: the last choice, else the
+       * 能力增强 page's two defaults.
+       * @param {{ oneClickEnable?: boolean, oneClickRestart?: boolean }} settings
+       * @returns {{ enable: boolean, restart: boolean }}
+       */
+      function resolveInstallMode(settings) {
+        const remembered = readInstallMode();
+        if (remembered !== null) return remembered;
+        return {
+          enable: settings?.oneClickEnable !== false,
+          restart: settings?.oneClickRestart !== false,
+        };
       }
 
       /** Pending-restart records for this browser session (cleared by a real restart). */
@@ -7691,17 +7764,21 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       }
 
       /**
-       * Apply a one-click update's post-install defaults: enable the new copy,
-       * then restart, without asking. A skipped restart (setting off or an
-       * unsupported runtime) ends in `done` with `autoClose`, so the dialog can
-       * dismiss itself; enable/restart failures end in `done` without
-       * `autoClose` and carry their reason.
+       * Apply an automatic install mode after the bundle was written: enable the
+       * new copy and restart DSH, each only when the mode asks for it. The mode
+       * is the pair the dialog offered, so all four combinations behave:
+       * neither → stop at `done`; enable only → enable, no restart; restart only
+       * → restart without enabling; both → enable then restart.
+       * A restart that is skipped (mode off, nothing pending, unsupported
+       * runtime) ends in `done` with `autoClose`, so the dialog dismisses
+       * itself; an enable or restart failure ends in `done` without `autoClose`
+       * and carries its reason, and a failed enable stops before restarting.
        * @param {{
        *   manager: { setBundleEnabled: Function },
        *   name: string,
        *   installedVersion: string,
        *   restartRequired: boolean,
-       *   settings: { oneClickEnable?: boolean, oneClickRestart?: boolean },
+       *   mode: { enable?: boolean, restart?: boolean },
        *   apply: (patch: object) => void,
        *   isCurrent: () => boolean,
        *   recordPending: (entry: { name: string, version: string, reason: string }) => void,
@@ -7711,12 +7788,47 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
        * }} input
        * @returns {Promise<void>}
        */
-      async function runOneClickUpdate(input) {
+      async function runInstallMode(input) {
         const {
-          manager, name, installedVersion, restartRequired, settings,
+          manager, name, installedVersion, restartRequired, mode,
           apply, isCurrent, recordPending, readRestartCapability, requestRestart, t,
         } = input;
-        if (settings.oneClickEnable === false) {
+        const autoEnable = mode?.enable !== false;
+        const autoRestart = mode?.restart !== false;
+        /**
+         * Restart DSH, or report why it could not happen.
+         * @param {boolean} enabled whether the new copy ended up enabled
+         */
+        const restartNow = async (enabled) => {
+          const restart = await readRestartCapability();
+          if (!isCurrent()) return;
+          if (restart.supported !== true) {
+            apply({
+              phase: 'done',
+              step: null,
+              installedVersion,
+              enabled,
+              restartSkipped: true,
+              restartUnsupported: restart.reason,
+              autoClose: true,
+            });
+            return;
+          }
+          apply({ phase: 'restarting', step: null, installedVersion, enabled, restarting: true });
+          try {
+            await requestRestart();
+          } catch (error) {
+            apply({
+              phase: 'done',
+              step: null,
+              installedVersion,
+              enabled,
+              restartError: errorText(error) || t('update.unknown'),
+              autoClose: false,
+            });
+          }
+        };
+        if (!autoEnable && !autoRestart) {
           apply({
             phase: 'done',
             step: null,
@@ -7727,6 +7839,26 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             skippedEnable: true,
             autoClose: true,
           });
+          return;
+        }
+        if (!autoEnable) {
+          // Nothing to enable: the installed copy stays disabled, so a restart
+          // only matters when the Host says the new files need one.
+          if (!restartRequired) {
+            apply({
+              phase: 'done',
+              step: null,
+              installedVersion,
+              enabled: false,
+              restartRequired: false,
+              restartSkipped: true,
+              skippedEnable: true,
+              autoClose: true,
+            });
+            return;
+          }
+          recordPending({ name, version: installedVersion, reason: '' });
+          await restartNow(false);
           return;
         }
         apply({ phase: 'working', step: 'enabling', installedVersion, restartRequired });
@@ -7749,44 +7881,25 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           });
           return;
         }
-        if (restartRequired || enabledValue.application === 'restart-required') {
+        const needsRestart = restartRequired || enabledValue.application === 'restart-required';
+        if (needsRestart) {
           recordPending({
             name,
             version: installedVersion,
             reason: enabledValue.restartReason ?? '',
           });
         }
-        if (settings.oneClickRestart === false) {
+        if (!autoRestart) {
           apply({ phase: 'done', step: null, installedVersion, enabled: true, restartSkipped: true, autoClose: true });
           return;
         }
-        const restart = await readRestartCapability();
-        if (!isCurrent()) return;
-        if (restart.supported !== true) {
-          apply({
-            phase: 'done',
-            step: null,
-            installedVersion,
-            enabled: true,
-            restartSkipped: true,
-            restartUnsupported: restart.reason,
-            autoClose: true,
-          });
+        if (!needsRestart) {
+          // The Host applied the change in place: restarting would only cost the
+          // user a session reload.
+          apply({ phase: 'done', step: null, installedVersion, enabled: true, restartSkipped: true, autoClose: true });
           return;
         }
-        apply({ phase: 'restarting', step: null, installedVersion, enabled: true, restarting: true });
-        try {
-          await requestRestart();
-        } catch (error) {
-          apply({
-            phase: 'done',
-            step: null,
-            installedVersion,
-            enabled: true,
-            restartError: errorText(error) || t('update.unknown'),
-            autoClose: false,
-          });
-        }
+        await restartNow(true);
       }
 
       /**
@@ -7939,7 +8052,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           button.setAttribute('data-state', idle ? 'idle' : 'pending');
         }
       }
-
       /**
        * Place a floating panel under an anchor, flipping above when the space
        * below is short, and clamp it to the viewport.
@@ -8288,6 +8400,12 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         const registryRef = useRef(null);
         const registryPanelRef = useRef(null);
         const versionSeq = useRef(0);
+        const specSeq = useRef(0);
+        /** The newest view, readable from callbacks that must not re-bind. */
+        const viewRef = useRef(null);
+        viewRef.current = view;
+        /** Read a spec's versions from the newest closure (used by openInstallNew). */
+        const loadSpecVersionsRef = useRef(async () => {});
         const openRestartRef = useRef(() => {});
         const recordRef = useRef(() => {});
         const tRef = useRef((key, params) => translateCurrent(key, params));
@@ -8345,6 +8463,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             /* ignore */
           }
           abortRef.current = null;
+          specSeq.current = 0;
           const remembered = readRememberedRegistry();
           const powerupDefault = readDefaultRegistry();
           setView({
@@ -8363,6 +8482,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             versionsError: null,
             versionsRegistry: null,
             version: '',
+            latest: null,
             listOpen: false,
             listPopover: null,
             registryOpen: false,
@@ -8372,6 +8492,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             log: '',
             enabling: false,
             restarting: false,
+            installMode: resolveInstallMode(getSettings()),
           });
           // Registry choices load in the background; the spec input works
           // without them (install falls back to the remembered registry).
@@ -8387,6 +8508,12 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
                 registryKey: choice.key,
                 defaultRegistryKey: matchStoredChoice(choices, powerupDefault)?.key ?? null,
               });
+              // A list read before the choices arrived used the default
+              // registry; re-read it from the one the user actually starts on.
+              const spec = viewRef.current?.spec ?? '';
+              if (viewRef.current?.versionsState === 'ready' && packageNameFromSpec(spec) !== null) {
+                void loadSpecVersionsRef.current(token, spec);
+              }
             } catch {
               /* The spec input still works; install uses the remembered registry. */
             }
@@ -8550,6 +8677,49 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           patch(token, { versionsState: 'error', versionsError: errorText(lastError) || t('update.unknown') });
         }, [patch]);
 
+        /**
+         * Put the newest version in the input once a list has loaded, but only
+         * while the field is still empty: a version the user typed always wins.
+         * @param {object} token
+         */
+        const fillLatestVersion = useCallback((token) => {
+          setView((current) => {
+            if (current === null || tokenRef.current !== token) return current;
+            if (current.versionsState !== 'ready') return current;
+            if (normalizeVersionInput(current.version) !== '') return current;
+            const newest = typeof current.latest === 'string' && current.latest !== ''
+              ? current.latest
+              : (current.versions?.[0] ?? null);
+            if (newest === null) return current;
+            return { ...current, version: newest };
+          });
+        }, []);
+
+        /**
+         * Read the versions of the package a typed install spec names, so the
+         * version field can offer them before the first install attempt. Git,
+         * tarball and path specs name no package and simply clear the list.
+         * @param {object} token
+         * @param {string} spec
+         */
+        const loadSpecVersions = useCallback(async (token, spec) => {
+          const name = packageNameFromSpec(spec);
+          const current = viewRef.current;
+          if (name === null || name === '') {
+            patch(token, { versions: [], versionsState: 'idle', versionsError: null, versionsRegistry: null, latest: null });
+            return;
+          }
+          const loaded = current?.choices ?? [];
+          // Typing can outrun the registry list; the default registry answers
+          // until the real choices arrive.
+          const choices = loaded.length === 0
+            ? [{ key: 'default', label: '', hint: registryHost(OFFICIAL_REGISTRY), value: null, url: OFFICIAL_REGISTRY }]
+            : loaded;
+          const choice = choices.find((item) => item.key === current?.registryKey) ?? choices[0];
+          await loadVersions(token, name, choice, choices, false);
+        }, [loadVersions, patch]);
+        loadSpecVersionsRef.current = loadSpecVersions;
+
         const openFor = useCallback(async (name) => {
           const t = tRef.current;
           const token = {};
@@ -8561,12 +8731,16 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           }
           const controller = typeof AbortController === 'function' ? new AbortController() : null;
           abortRef.current = controller;
+          const remembered = readRememberedRegistry();
+          const powerupDefault = readDefaultRegistry();
+          // Render the chooser immediately: everything below fills it in as the
+          // Host and the registry answer, so opening never waits on the network.
           setView({
             name,
             title: name,
             self: name === MODULE_ID,
             currentVersion: null,
-            phase: 'loading',
+            phase: 'choose',
             step: null,
             choices: [],
             registryKey: '',
@@ -8576,6 +8750,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             versionsError: null,
             versionsRegistry: null,
             version: '',
+            latest: null,
             listOpen: false,
             listPopover: null,
             registryOpen: false,
@@ -8585,6 +8760,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             log: '',
             enabling: false,
             restarting: false,
+            installMode: resolveInstallMode(getSettings()),
           });
           try {
             const [bundles, registries] = await Promise.all([manager.listBundles(), manager.registries()]);
@@ -8601,8 +8777,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
               });
               return;
             }
-            const remembered = readRememberedRegistry();
-            const powerupDefault = readDefaultRegistry();
             const choices = buildRegistryChoices(registries.ok ? registries.value : null, remembered, powerupDefault, t);
             const choice = pickRegistryChoice(choices, remembered, powerupDefault);
             const starred = matchStoredChoice(choices, powerupDefault);
@@ -8616,15 +8790,13 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
               defaultRegistryKey: starred === undefined ? null : starred.key,
               versionsState: 'loading',
             });
-            // Keep the loading spinner until the mirror's version list has
-            // settled, so the chooser never flashes with an empty list.
             await loadVersions(token, name, choice, choices, false);
             if (tokenRef.current !== token) return;
-            patch(token, { phase: 'choose' });
+            fillLatestVersion(token);
           } catch (error) {
             patch(token, { phase: 'error', error: errorText(error) || t('update.unknown') });
           }
-        }, [loadVersions, manager, patch]);
+        }, [fillLatestVersion, loadVersions, manager, patch]);
 
         /**
          * Open the install card for the launcher tile the menu was opened on.
@@ -8899,14 +9071,15 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           const current = view;
           if (token === null || current === null || current.phase !== 'choose') return;
           const t = tRef.current;
-          const oneClick = options?.oneClick === true;
-          // Both paths install the version in the input. One-click only skips
-          // the enable/restart questions, so reinstalling or downgrading works.
+          // An automatic mode skips the enable/restart questions; a manual
+          // install keeps them. Both install the version in the input, so
+          // reinstalling or downgrading works either way.
+          const mode = options?.mode ?? null;
           const version = installVersion(current);
           if (version === '') {
             setView((state) => state === null ? state : {
               ...state,
-              formError: t(oneClick ? 'update.oneClickNoVersion' : 'update.invalidVersion'),
+              formError: t('update.invalidVersion'),
             });
             return;
           }
@@ -8924,7 +9097,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             formError: null,
             log: '',
             logLabel: spec,
-            oneClick,
             listOpen: false,
             listPopover: null,
             registryOpen: false,
@@ -8984,14 +9156,14 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
                 reason: value.restartReason ?? '',
               });
             }
-            if (oneClick) {
-              // No enable/restart questions: apply the stored defaults.
-              await runOneClickUpdate({
+            if (mode !== null) {
+              // No enable/restart questions: apply the chosen mode.
+              await runInstallMode({
                 manager,
                 name: current.name,
                 installedVersion: value.version ?? version,
                 restartRequired,
-                settings: getSettings(),
+                mode,
                 apply: (delta) => patch(token, delta),
                 isCurrent: () => tokenRef.current === token,
                 recordPending,
@@ -9049,15 +9221,18 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         /**
          * Install a brand-new plugin from the spec the install-new input
          * holds: inspect first (the Host refuses unresolvable specs and
-         * non-bundles), then install disabled and hand over to the shared
-         * enable question. No removal and no rollback: nothing was installed
-         * before this dialog ran.
+         * non-bundles), then install disabled. With a `mode` the enable and
+         * restart halves are applied automatically; without one the shared
+         * enable question takes over. No removal and no rollback: nothing was
+         * installed before this dialog ran.
+         * @param {{ mode?: { enable?: boolean, restart?: boolean } | null }} [options]
          */
-        const startInstallNew = async () => {
+        const startInstallNew = async (options = {}) => {
           const token = tokenRef.current;
           const current = view;
           if (token === null || current === null || current.phase !== 'install-new') return;
           const t = tRef.current;
+          const mode = options?.mode ?? null;
           const spec = String(current.spec ?? '').trim();
           if (spec === '') {
             setView((state) => state === null ? state : { ...state, formError: t('update.installNewNoSpec') });
@@ -9097,6 +9272,23 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             const finalName = typeof value.bundle === 'string' && value.bundle !== '' ? value.bundle : (installedName ?? spec);
             if (restartRequired) {
               recordPending({ name: finalName, version: value.version ?? '', reason: value.restartReason ?? '' });
+            }
+            if (mode !== null) {
+              patch(token, { name: finalName, title: finalName });
+              await runInstallMode({
+                manager,
+                name: finalName,
+                installedVersion: value.version ?? '',
+                restartRequired,
+                mode,
+                apply: (delta) => patch(token, delta),
+                isCurrent: () => tokenRef.current === token,
+                recordPending,
+                readRestartCapability,
+                requestRestart: requestAppRestart,
+                t,
+              });
+              return;
             }
             patch(token, {
               phase: 'enable',
@@ -9224,6 +9416,21 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             setAppError(errorText(error) || tRef.current('update.unknown'));
           }
         };
+
+        /**
+         * Flip one half of the dialog's install mode and remember the pair for
+         * the next open. The two halves are independent, so all four
+         * combinations are reachable.
+         * @param {{ enable?: boolean, restart?: boolean }} delta
+         */
+        const setInstallMode = useCallback((delta) => {
+          setView((current) => {
+            if (current === null) return current;
+            const next = { ...(current.installMode ?? resolveInstallMode(getSettings())), ...delta };
+            writeInstallMode(next);
+            return { ...current, installMode: next };
+          });
+        }, []);
 
         const enableNow = async () => {
           const token = tokenRef.current;
@@ -9383,9 +9590,44 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         const canClose = !busy;
         const title = view.title === undefined || view.title === '' ? view.name : view.title;
         const showVersions = view.phase === 'choose' && view.listOpen === true;
-        // One-click install uses exactly what the version input holds.
+        // Both install buttons use exactly what the version input holds.
         const quickVersion = installVersion(view);
-        const quickAvailable = view.self !== true && quickVersion !== '';
+        const installReady = view.self !== true && quickVersion !== '';
+        const installMode = view.installMode ?? resolveInstallMode(getSettings());
+        const modeSummaryKey = installMode.enable === false
+          ? (installMode.restart === false ? 'update.modeNone' : 'update.modeRestart')
+          : (installMode.restart === false ? 'update.modeEnable' : 'update.modeBoth');
+
+        /**
+         * The install-mode pair: two independent switches, so all four
+         * combinations are reachable, remembered for the next open.
+         */
+        const installModeBlock = h('div', { key: 'mode', className: 'dsh-powerup-update-quick-note' },
+          h('div', { className: 'dsh-powerup-update-quick-note-title' },
+            h(QuickIcon, { size: 13 }),
+            t('update.modeTitle'),
+          ),
+          h('div', { className: 'dsh-powerup-update-mode' },
+            h('label', { className: 'dsh-powerup-update-mode-item' },
+              h('input', {
+                type: 'checkbox',
+                checked: installMode.enable !== false,
+                onChange: (event) => setInstallMode({ enable: event.target.checked === true }),
+              }),
+              h('span', null, t('update.modeEnableLabel')),
+            ),
+            h('label', { className: 'dsh-powerup-update-mode-item' },
+              h('input', {
+                type: 'checkbox',
+                checked: installMode.restart !== false,
+                onChange: (event) => setInstallMode({ restart: event.target.checked === true }),
+              }),
+              h('span', null, t('update.modeRestartLabel')),
+            ),
+          ),
+          h('p', { className: 'dsh-powerup-update-note' }, t(modeSummaryKey)),
+          h('p', { className: 'dsh-powerup-update-note' }, t('update.modeRemembered')),
+        );
 
         const footer = (() => {
           if (view.phase === 'install-new') {
@@ -9393,11 +9635,23 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             return [
               h('button', { key: 'cancel', type: 'button', className: 'dsh-powerup-update-ghost', onClick: close }, t('update.cancel')),
               h('button', {
+                key: 'ask',
+                type: 'button',
+                className: 'dsh-powerup-update-ghost',
+                disabled: !specReady,
+                title: t('update.askHint'),
+                onClick: () => startInstallNew({ mode: null }),
+              }, t('update.askInstall')),
+              h('button', {
                 key: 'start',
                 type: 'button',
                 className: 'dsh-powerup-update-primary',
                 disabled: !specReady,
-                onClick: () => startInstallNew(),
+                title: t('update.autoHint', {
+                  enable: installMode.enable === false ? t('update.off') : t('update.on'),
+                  restart: installMode.restart === false ? t('update.off') : t('update.on'),
+                }),
+                onClick: () => startInstallNew({ mode: installMode }),
               }, t('update.installNewStart')),
             ];
           }
@@ -9407,22 +9661,26 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
               view.self === true
                 ? null
                 : h('button', {
-                  key: 'quick',
+                  key: 'ask',
                   type: 'button',
-                  className: 'dsh-powerup-update-quick',
-                  disabled: !quickAvailable,
-                  title: quickAvailable
-                    ? t('update.oneClickHint', { version: quickVersion })
-                    : t('update.oneClickNoVersion'),
-                  onClick: () => startUpdate({ oneClick: true }),
-                }, h(QuickIcon, { size: 13 }), t('update.oneClick')),
+                  className: 'dsh-powerup-update-ghost',
+                  disabled: !installReady,
+                  title: t('update.askHint'),
+                  onClick: () => startUpdate({ mode: null }),
+                }, t('update.askInstall')),
               h('button', {
                 key: 'start',
                 type: 'button',
                 className: 'dsh-powerup-update-primary',
-                disabled: quickVersion === '',
-                onClick: () => startUpdate(),
-              }, t('update.start')),
+                disabled: !installReady,
+                title: installReady
+                  ? t('update.autoHint', {
+                    enable: installMode.enable === false ? t('update.off') : t('update.on'),
+                    restart: installMode.restart === false ? t('update.off') : t('update.on'),
+                  })
+                  : t('update.oneClickNoVersion'),
+                onClick: () => startUpdate({ mode: installMode }),
+              }, t('update.installNow')),
             ].filter(Boolean);
           }
           if (view.phase === 'enable') {
@@ -9535,15 +9793,47 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
                   placeholder: t('update.installNewSpecPlaceholder'),
                   autoComplete: 'off',
                   spellCheck: false,
-                  onChange: (event) => setView((current) => current === null ? current : { ...current, spec: event.target.value, formError: null }),
+                  onChange: (event) => {
+                    const spec = event.target.value;
+                    setView((current) => current === null ? current : { ...current, spec, formError: null });
+                    // Reading the package's versions never blocks: the field
+                    // stays editable while the registry answers.
+                    const seq = specSeq.current + 1;
+                    specSeq.current = seq;
+                    const token = tokenRef.current;
+                    if (token === null) return;
+                    window.setTimeout(() => {
+                      if (specSeq.current !== seq || tokenRef.current !== token) return;
+                      void loadSpecVersions(token, spec);
+                    }, 450);
+                  },
                   onKeyDown: (event) => {
-                    if (event.key === 'Enter') startInstallNew();
+                    if (event.key === 'Enter') void startInstallNew({ mode: installMode });
                   },
                 }),
+                view.versionsState !== 'ready' || (view.versions ?? []).length === 0
+                  ? null
+                  : h('div', { className: 'dsh-powerup-update-spec-hint' },
+                    h('span', { className: 'dsh-powerup-update-note' }, t('update.specVersionsHint', {
+                      count: view.versions.length,
+                      version: view.latest ?? view.versions[0],
+                    })),
+                    h('button', {
+                      type: 'button',
+                      className: 'dsh-powerup-update-ghost',
+                      onClick: () => {
+                        const name = packageNameFromSpec(view.spec);
+                        const newest = view.latest ?? view.versions[0];
+                        if (name === null || newest === undefined) return;
+                        setView((current) => current === null ? current : { ...current, spec: `${name}@${newest}`, formError: null });
+                      },
+                    }, t('update.specUseLatest', { version: view.latest ?? view.versions[0] })),
+                  ),
                 view.formError === null || view.formError === undefined
                   ? null
                   : notice('error', h(WarnIcon, { size: 14 }), null, view.formError),
               ),
+              installModeBlock,
             ];
           }
           if (view.phase === 'choose') {
@@ -9573,7 +9863,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
                     spellCheck: false,
                     onChange: (event) => setView((current) => current === null ? current : { ...current, version: event.target.value, formError: null }),
                     onKeyDown: (event) => {
-                      if (event.key === 'Enter') startUpdate();
+                      if (event.key === 'Enter') void startUpdate({ mode: installMode });
                     },
                   }),
                   h('button', {
@@ -9612,21 +9902,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
               ),
               view.self === true
                 ? null
-                : h('div', { key: 'quick', className: 'dsh-powerup-update-quick-note' },
-                  h('div', { className: 'dsh-powerup-update-quick-note-title' },
-                    h(QuickIcon, { size: 13 }),
-                    t('update.oneClickTitle'),
-                  ),
-                  h('p', { className: 'dsh-powerup-update-note' }, quickAvailable
-                    ? t('update.oneClickHint', { version: quickVersion })
-                    : t('update.oneClickNoVersion')),
-                  quickAvailable
-                    ? h('p', { className: 'dsh-powerup-update-note' }, t('update.oneClickDefaults', {
-                      enable: getSettings().oneClickEnable === false ? t('update.off') : t('update.on'),
-                      restart: getSettings().oneClickRestart === false ? t('update.off') : t('update.on'),
-                    }))
-                    : null,
-                ),
+                : installModeBlock,
             ];
           }
           if (view.phase === 'working') {
@@ -14194,6 +14470,9 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           matchStoredChoice,
           readDefaultRegistry,
           writeDefaultRegistry,
+          readInstallMode,
+          writeInstallMode,
+          resolveInstallMode,
           readPendingRestarts,
           lookupRegistries,
           fetchRegistryVersions,
@@ -14216,7 +14495,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           inspectReason,
           operationReason,
           restorePreviousBundle,
-          runOneClickUpdate,
+          runInstallMode,
           MASK_RULES_KEY,
           MASK_PLACEHOLDER,
           readGlobalMaskRules,

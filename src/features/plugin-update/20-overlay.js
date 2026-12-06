@@ -27,6 +27,12 @@
         const registryRef = useRef(null);
         const registryPanelRef = useRef(null);
         const versionSeq = useRef(0);
+        const specSeq = useRef(0);
+        /** The newest view, readable from callbacks that must not re-bind. */
+        const viewRef = useRef(null);
+        viewRef.current = view;
+        /** Read a spec's versions from the newest closure (used by openInstallNew). */
+        const loadSpecVersionsRef = useRef(async () => {});
         const openRestartRef = useRef(() => {});
         const recordRef = useRef(() => {});
         const tRef = useRef((key, params) => translateCurrent(key, params));
@@ -84,6 +90,7 @@
             /* ignore */
           }
           abortRef.current = null;
+          specSeq.current = 0;
           const remembered = readRememberedRegistry();
           const powerupDefault = readDefaultRegistry();
           setView({
@@ -102,6 +109,7 @@
             versionsError: null,
             versionsRegistry: null,
             version: '',
+            latest: null,
             listOpen: false,
             listPopover: null,
             registryOpen: false,
@@ -111,6 +119,7 @@
             log: '',
             enabling: false,
             restarting: false,
+            installMode: resolveInstallMode(getSettings()),
           });
           // Registry choices load in the background; the spec input works
           // without them (install falls back to the remembered registry).
@@ -126,6 +135,12 @@
                 registryKey: choice.key,
                 defaultRegistryKey: matchStoredChoice(choices, powerupDefault)?.key ?? null,
               });
+              // A list read before the choices arrived used the default
+              // registry; re-read it from the one the user actually starts on.
+              const spec = viewRef.current?.spec ?? '';
+              if (viewRef.current?.versionsState === 'ready' && packageNameFromSpec(spec) !== null) {
+                void loadSpecVersionsRef.current(token, spec);
+              }
             } catch {
               /* The spec input still works; install uses the remembered registry. */
             }
@@ -289,6 +304,49 @@
           patch(token, { versionsState: 'error', versionsError: errorText(lastError) || t('update.unknown') });
         }, [patch]);
 
+        /**
+         * Put the newest version in the input once a list has loaded, but only
+         * while the field is still empty: a version the user typed always wins.
+         * @param {object} token
+         */
+        const fillLatestVersion = useCallback((token) => {
+          setView((current) => {
+            if (current === null || tokenRef.current !== token) return current;
+            if (current.versionsState !== 'ready') return current;
+            if (normalizeVersionInput(current.version) !== '') return current;
+            const newest = typeof current.latest === 'string' && current.latest !== ''
+              ? current.latest
+              : (current.versions?.[0] ?? null);
+            if (newest === null) return current;
+            return { ...current, version: newest };
+          });
+        }, []);
+
+        /**
+         * Read the versions of the package a typed install spec names, so the
+         * version field can offer them before the first install attempt. Git,
+         * tarball and path specs name no package and simply clear the list.
+         * @param {object} token
+         * @param {string} spec
+         */
+        const loadSpecVersions = useCallback(async (token, spec) => {
+          const name = packageNameFromSpec(spec);
+          const current = viewRef.current;
+          if (name === null || name === '') {
+            patch(token, { versions: [], versionsState: 'idle', versionsError: null, versionsRegistry: null, latest: null });
+            return;
+          }
+          const loaded = current?.choices ?? [];
+          // Typing can outrun the registry list; the default registry answers
+          // until the real choices arrive.
+          const choices = loaded.length === 0
+            ? [{ key: 'default', label: '', hint: registryHost(OFFICIAL_REGISTRY), value: null, url: OFFICIAL_REGISTRY }]
+            : loaded;
+          const choice = choices.find((item) => item.key === current?.registryKey) ?? choices[0];
+          await loadVersions(token, name, choice, choices, false);
+        }, [loadVersions, patch]);
+        loadSpecVersionsRef.current = loadSpecVersions;
+
         const openFor = useCallback(async (name) => {
           const t = tRef.current;
           const token = {};
@@ -300,12 +358,16 @@
           }
           const controller = typeof AbortController === 'function' ? new AbortController() : null;
           abortRef.current = controller;
+          const remembered = readRememberedRegistry();
+          const powerupDefault = readDefaultRegistry();
+          // Render the chooser immediately: everything below fills it in as the
+          // Host and the registry answer, so opening never waits on the network.
           setView({
             name,
             title: name,
             self: name === MODULE_ID,
             currentVersion: null,
-            phase: 'loading',
+            phase: 'choose',
             step: null,
             choices: [],
             registryKey: '',
@@ -315,6 +377,7 @@
             versionsError: null,
             versionsRegistry: null,
             version: '',
+            latest: null,
             listOpen: false,
             listPopover: null,
             registryOpen: false,
@@ -324,6 +387,7 @@
             log: '',
             enabling: false,
             restarting: false,
+            installMode: resolveInstallMode(getSettings()),
           });
           try {
             const [bundles, registries] = await Promise.all([manager.listBundles(), manager.registries()]);
@@ -340,8 +404,6 @@
               });
               return;
             }
-            const remembered = readRememberedRegistry();
-            const powerupDefault = readDefaultRegistry();
             const choices = buildRegistryChoices(registries.ok ? registries.value : null, remembered, powerupDefault, t);
             const choice = pickRegistryChoice(choices, remembered, powerupDefault);
             const starred = matchStoredChoice(choices, powerupDefault);
@@ -355,15 +417,13 @@
               defaultRegistryKey: starred === undefined ? null : starred.key,
               versionsState: 'loading',
             });
-            // Keep the loading spinner until the mirror's version list has
-            // settled, so the chooser never flashes with an empty list.
             await loadVersions(token, name, choice, choices, false);
             if (tokenRef.current !== token) return;
-            patch(token, { phase: 'choose' });
+            fillLatestVersion(token);
           } catch (error) {
             patch(token, { phase: 'error', error: errorText(error) || t('update.unknown') });
           }
-        }, [loadVersions, manager, patch]);
+        }, [fillLatestVersion, loadVersions, manager, patch]);
 
         /**
          * Open the install card for the launcher tile the menu was opened on.
@@ -638,14 +698,15 @@
           const current = view;
           if (token === null || current === null || current.phase !== 'choose') return;
           const t = tRef.current;
-          const oneClick = options?.oneClick === true;
-          // Both paths install the version in the input. One-click only skips
-          // the enable/restart questions, so reinstalling or downgrading works.
+          // An automatic mode skips the enable/restart questions; a manual
+          // install keeps them. Both install the version in the input, so
+          // reinstalling or downgrading works either way.
+          const mode = options?.mode ?? null;
           const version = installVersion(current);
           if (version === '') {
             setView((state) => state === null ? state : {
               ...state,
-              formError: t(oneClick ? 'update.oneClickNoVersion' : 'update.invalidVersion'),
+              formError: t('update.invalidVersion'),
             });
             return;
           }
@@ -663,7 +724,6 @@
             formError: null,
             log: '',
             logLabel: spec,
-            oneClick,
             listOpen: false,
             listPopover: null,
             registryOpen: false,
@@ -723,14 +783,14 @@
                 reason: value.restartReason ?? '',
               });
             }
-            if (oneClick) {
-              // No enable/restart questions: apply the stored defaults.
-              await runOneClickUpdate({
+            if (mode !== null) {
+              // No enable/restart questions: apply the chosen mode.
+              await runInstallMode({
                 manager,
                 name: current.name,
                 installedVersion: value.version ?? version,
                 restartRequired,
-                settings: getSettings(),
+                mode,
                 apply: (delta) => patch(token, delta),
                 isCurrent: () => tokenRef.current === token,
                 recordPending,
@@ -788,15 +848,18 @@
         /**
          * Install a brand-new plugin from the spec the install-new input
          * holds: inspect first (the Host refuses unresolvable specs and
-         * non-bundles), then install disabled and hand over to the shared
-         * enable question. No removal and no rollback: nothing was installed
-         * before this dialog ran.
+         * non-bundles), then install disabled. With a `mode` the enable and
+         * restart halves are applied automatically; without one the shared
+         * enable question takes over. No removal and no rollback: nothing was
+         * installed before this dialog ran.
+         * @param {{ mode?: { enable?: boolean, restart?: boolean } | null }} [options]
          */
-        const startInstallNew = async () => {
+        const startInstallNew = async (options = {}) => {
           const token = tokenRef.current;
           const current = view;
           if (token === null || current === null || current.phase !== 'install-new') return;
           const t = tRef.current;
+          const mode = options?.mode ?? null;
           const spec = String(current.spec ?? '').trim();
           if (spec === '') {
             setView((state) => state === null ? state : { ...state, formError: t('update.installNewNoSpec') });
@@ -836,6 +899,23 @@
             const finalName = typeof value.bundle === 'string' && value.bundle !== '' ? value.bundle : (installedName ?? spec);
             if (restartRequired) {
               recordPending({ name: finalName, version: value.version ?? '', reason: value.restartReason ?? '' });
+            }
+            if (mode !== null) {
+              patch(token, { name: finalName, title: finalName });
+              await runInstallMode({
+                manager,
+                name: finalName,
+                installedVersion: value.version ?? '',
+                restartRequired,
+                mode,
+                apply: (delta) => patch(token, delta),
+                isCurrent: () => tokenRef.current === token,
+                recordPending,
+                readRestartCapability,
+                requestRestart: requestAppRestart,
+                t,
+              });
+              return;
             }
             patch(token, {
               phase: 'enable',
@@ -963,6 +1043,21 @@
             setAppError(errorText(error) || tRef.current('update.unknown'));
           }
         };
+
+        /**
+         * Flip one half of the dialog's install mode and remember the pair for
+         * the next open. The two halves are independent, so all four
+         * combinations are reachable.
+         * @param {{ enable?: boolean, restart?: boolean }} delta
+         */
+        const setInstallMode = useCallback((delta) => {
+          setView((current) => {
+            if (current === null) return current;
+            const next = { ...(current.installMode ?? resolveInstallMode(getSettings())), ...delta };
+            writeInstallMode(next);
+            return { ...current, installMode: next };
+          });
+        }, []);
 
         const enableNow = async () => {
           const token = tokenRef.current;
@@ -1122,9 +1217,44 @@
         const canClose = !busy;
         const title = view.title === undefined || view.title === '' ? view.name : view.title;
         const showVersions = view.phase === 'choose' && view.listOpen === true;
-        // One-click install uses exactly what the version input holds.
+        // Both install buttons use exactly what the version input holds.
         const quickVersion = installVersion(view);
-        const quickAvailable = view.self !== true && quickVersion !== '';
+        const installReady = view.self !== true && quickVersion !== '';
+        const installMode = view.installMode ?? resolveInstallMode(getSettings());
+        const modeSummaryKey = installMode.enable === false
+          ? (installMode.restart === false ? 'update.modeNone' : 'update.modeRestart')
+          : (installMode.restart === false ? 'update.modeEnable' : 'update.modeBoth');
+
+        /**
+         * The install-mode pair: two independent switches, so all four
+         * combinations are reachable, remembered for the next open.
+         */
+        const installModeBlock = h('div', { key: 'mode', className: 'dsh-powerup-update-quick-note' },
+          h('div', { className: 'dsh-powerup-update-quick-note-title' },
+            h(QuickIcon, { size: 13 }),
+            t('update.modeTitle'),
+          ),
+          h('div', { className: 'dsh-powerup-update-mode' },
+            h('label', { className: 'dsh-powerup-update-mode-item' },
+              h('input', {
+                type: 'checkbox',
+                checked: installMode.enable !== false,
+                onChange: (event) => setInstallMode({ enable: event.target.checked === true }),
+              }),
+              h('span', null, t('update.modeEnableLabel')),
+            ),
+            h('label', { className: 'dsh-powerup-update-mode-item' },
+              h('input', {
+                type: 'checkbox',
+                checked: installMode.restart !== false,
+                onChange: (event) => setInstallMode({ restart: event.target.checked === true }),
+              }),
+              h('span', null, t('update.modeRestartLabel')),
+            ),
+          ),
+          h('p', { className: 'dsh-powerup-update-note' }, t(modeSummaryKey)),
+          h('p', { className: 'dsh-powerup-update-note' }, t('update.modeRemembered')),
+        );
 
         const footer = (() => {
           if (view.phase === 'install-new') {
@@ -1132,11 +1262,23 @@
             return [
               h('button', { key: 'cancel', type: 'button', className: 'dsh-powerup-update-ghost', onClick: close }, t('update.cancel')),
               h('button', {
+                key: 'ask',
+                type: 'button',
+                className: 'dsh-powerup-update-ghost',
+                disabled: !specReady,
+                title: t('update.askHint'),
+                onClick: () => startInstallNew({ mode: null }),
+              }, t('update.askInstall')),
+              h('button', {
                 key: 'start',
                 type: 'button',
                 className: 'dsh-powerup-update-primary',
                 disabled: !specReady,
-                onClick: () => startInstallNew(),
+                title: t('update.autoHint', {
+                  enable: installMode.enable === false ? t('update.off') : t('update.on'),
+                  restart: installMode.restart === false ? t('update.off') : t('update.on'),
+                }),
+                onClick: () => startInstallNew({ mode: installMode }),
               }, t('update.installNewStart')),
             ];
           }
@@ -1146,22 +1288,26 @@
               view.self === true
                 ? null
                 : h('button', {
-                  key: 'quick',
+                  key: 'ask',
                   type: 'button',
-                  className: 'dsh-powerup-update-quick',
-                  disabled: !quickAvailable,
-                  title: quickAvailable
-                    ? t('update.oneClickHint', { version: quickVersion })
-                    : t('update.oneClickNoVersion'),
-                  onClick: () => startUpdate({ oneClick: true }),
-                }, h(QuickIcon, { size: 13 }), t('update.oneClick')),
+                  className: 'dsh-powerup-update-ghost',
+                  disabled: !installReady,
+                  title: t('update.askHint'),
+                  onClick: () => startUpdate({ mode: null }),
+                }, t('update.askInstall')),
               h('button', {
                 key: 'start',
                 type: 'button',
                 className: 'dsh-powerup-update-primary',
-                disabled: quickVersion === '',
-                onClick: () => startUpdate(),
-              }, t('update.start')),
+                disabled: !installReady,
+                title: installReady
+                  ? t('update.autoHint', {
+                    enable: installMode.enable === false ? t('update.off') : t('update.on'),
+                    restart: installMode.restart === false ? t('update.off') : t('update.on'),
+                  })
+                  : t('update.oneClickNoVersion'),
+                onClick: () => startUpdate({ mode: installMode }),
+              }, t('update.installNow')),
             ].filter(Boolean);
           }
           if (view.phase === 'enable') {
@@ -1274,15 +1420,47 @@
                   placeholder: t('update.installNewSpecPlaceholder'),
                   autoComplete: 'off',
                   spellCheck: false,
-                  onChange: (event) => setView((current) => current === null ? current : { ...current, spec: event.target.value, formError: null }),
+                  onChange: (event) => {
+                    const spec = event.target.value;
+                    setView((current) => current === null ? current : { ...current, spec, formError: null });
+                    // Reading the package's versions never blocks: the field
+                    // stays editable while the registry answers.
+                    const seq = specSeq.current + 1;
+                    specSeq.current = seq;
+                    const token = tokenRef.current;
+                    if (token === null) return;
+                    window.setTimeout(() => {
+                      if (specSeq.current !== seq || tokenRef.current !== token) return;
+                      void loadSpecVersions(token, spec);
+                    }, 450);
+                  },
                   onKeyDown: (event) => {
-                    if (event.key === 'Enter') startInstallNew();
+                    if (event.key === 'Enter') void startInstallNew({ mode: installMode });
                   },
                 }),
+                view.versionsState !== 'ready' || (view.versions ?? []).length === 0
+                  ? null
+                  : h('div', { className: 'dsh-powerup-update-spec-hint' },
+                    h('span', { className: 'dsh-powerup-update-note' }, t('update.specVersionsHint', {
+                      count: view.versions.length,
+                      version: view.latest ?? view.versions[0],
+                    })),
+                    h('button', {
+                      type: 'button',
+                      className: 'dsh-powerup-update-ghost',
+                      onClick: () => {
+                        const name = packageNameFromSpec(view.spec);
+                        const newest = view.latest ?? view.versions[0];
+                        if (name === null || newest === undefined) return;
+                        setView((current) => current === null ? current : { ...current, spec: `${name}@${newest}`, formError: null });
+                      },
+                    }, t('update.specUseLatest', { version: view.latest ?? view.versions[0] })),
+                  ),
                 view.formError === null || view.formError === undefined
                   ? null
                   : notice('error', h(WarnIcon, { size: 14 }), null, view.formError),
               ),
+              installModeBlock,
             ];
           }
           if (view.phase === 'choose') {
@@ -1312,7 +1490,7 @@
                     spellCheck: false,
                     onChange: (event) => setView((current) => current === null ? current : { ...current, version: event.target.value, formError: null }),
                     onKeyDown: (event) => {
-                      if (event.key === 'Enter') startUpdate();
+                      if (event.key === 'Enter') void startUpdate({ mode: installMode });
                     },
                   }),
                   h('button', {
@@ -1351,21 +1529,7 @@
               ),
               view.self === true
                 ? null
-                : h('div', { key: 'quick', className: 'dsh-powerup-update-quick-note' },
-                  h('div', { className: 'dsh-powerup-update-quick-note-title' },
-                    h(QuickIcon, { size: 13 }),
-                    t('update.oneClickTitle'),
-                  ),
-                  h('p', { className: 'dsh-powerup-update-note' }, quickAvailable
-                    ? t('update.oneClickHint', { version: quickVersion })
-                    : t('update.oneClickNoVersion')),
-                  quickAvailable
-                    ? h('p', { className: 'dsh-powerup-update-note' }, t('update.oneClickDefaults', {
-                      enable: getSettings().oneClickEnable === false ? t('update.off') : t('update.on'),
-                      restart: getSettings().oneClickRestart === false ? t('update.off') : t('update.on'),
-                    }))
-                    : null,
-                ),
+                : installModeBlock,
             ];
           }
           if (view.phase === 'working') {

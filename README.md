@@ -43,9 +43,9 @@ The sidebar **能力增强** page turns the menu on or off and lists the availab
 actions. Every switch and option on that page lives in one settings document on
 this machine (`~/.dsh/dsh-powerup/settings.json`), so the desktop app and any
 browser opening the same Host always see the same values — flip something in
-the app and a browser tab picks it up. It also holds the defaults for
-**one-click install** (auto-enable and auto-restart), which the plugin installer
-uses.
+the app and a browser tab picks it up. It also holds the **install mode**
+defaults (auto-enable and auto-restart), which seed the install dialog the first
+time it opens; a pair chosen inside the dialog is remembered there instead.
 
 `localStorage` is only a cache now: it paints the page before the Host answers
 and seeds a fresh profile on the very first run. The Host document is
@@ -298,24 +298,38 @@ Open the built-in **Plugins** page. Every third-party card under **Installed
 plugins** gains a small install icon in its action area. Clicking it opens the
 install dialog:
 
-1. The dialog reads the package's published versions from the Host's configured
-   registries — the same list the **Add plugin** dialog offers, including the
-   npmmirror fallback. It stays on its loading state until that list has settled
-   (loaded or failed) and only then shows the chooser. Star any registry to make
-   it the plugin's default for later installs; otherwise the list starts from the
-   Add dialog's remembered choice.
+1. The dialog opens on the chooser immediately and reads the package's published
+   versions from the Host's configured registries in the background — the same
+   list the **Add plugin** dialog offers, including the npmmirror fallback.
+   Nothing waits on the network: the version field is editable while the list
+   loads, and the newest version drops into it as soon as the list arrives (a
+   version you typed always wins). Star any registry to make it the plugin's
+   default for later installs; otherwise the list starts from the Add dialog's
+   remembered choice.
 2. Type a version or pick one from the floating version list. The version in the
    input is authoritative: both install actions install exactly that version, so
    reinstalling or downgrading works. The installed version is tagged
    **Current**; the newest is tagged **latest**, and a version that is both uses
    one **Current · latest** tag.
-3. **One-click install** installs the version in the input and skips both
-   questions: by default the new copy is enabled and DSH restarts automatically.
-   The 能力增强 page can turn either default off. With auto-enable off, the new
-   version is left disabled and nothing restarts. With auto-restart off (or when
-   the current runtime cannot restart itself), the completion panel closes
-   itself after a few seconds instead of staying on screen. the plugin's own
-   install keeps its background handoff and does not offer one-click.
+3. **安装方式 (install mode)** is the pair of switches the dialog shows:
+   auto-enable and auto-restart-when-needed, independent of each other, so all
+   four combinations work:
+
+   | auto-enable | restart when needed | what happens after the install |
+   | --- | --- | --- |
+   | on | on | enables, then restarts only if the Host reports `restart-required` |
+   | on | off | enables and stops at the completion panel |
+   | off | on | leaves it disabled, restarts only when the install itself needs one |
+   | off | off | leaves it disabled and does not restart |
+
+   **安装** applies the mode and skips both questions; **手动确认** keeps the
+   enable/restart questions. The pair is remembered in
+   `localStorage['dsh-powerup:install-mode:v1']`, and the 能力增强 page's two rows
+   are the defaults a fresh profile starts from. Whenever no restart happens the
+   completion panel closes itself after a few seconds; install, enable and
+   restart failures stay on screen with their reason, and a failed enable stops
+   before any restart. The plugin's own install keeps its background handoff and
+   only offers **手动确认**.
 4. Otherwise, confirming removes the installed copy, checks the spec the way
    **Add plugin** does, and installs the selected version without enabling it.
    Because the old copy is already gone at that point, a refused check or a
@@ -336,8 +350,8 @@ install dialog:
    the built-in **Add plugin** / **Install** UI, or before this page loaded, are
    marked too.
 
-The plugin installs itself through the same dialog (the one-click action is hidden
-for itself). Because removing the plugin unloads this panel, the Host answers
+The plugin installs itself through the same dialog (only the manual action is
+offered for itself). Because removing the plugin unloads this panel, the Host answers
 first and then hands `removeBundle` → `inspect` → `installBundle(enabled: true)`
 to the built-in manager service, which keeps running after the plugin's Host
 fiber is unloaded. The panel closes; refresh the page when the install finishes.
@@ -427,16 +441,19 @@ fiber is unloaded. The panel closes; refresh the page when the install finishes.
   version it was loaded from before removal and re-installs that version if the
   check or install fails, so a failed self-install does not leave 能力增强
   missing.
-- **One-click install is a client-side decision.** Both install actions use the
-  version in the dialog input (so reinstall and downgrade are allowed) and both
-  defaults live in the shared settings document (`~/.dsh/dsh-powerup/settings.json`,
-  mirrored into `localStorage` as a cache), so the 能力增强 page, an open dialog
-  and any other browser agree without a reload. A one-click run
-  installs disabled — the same shape as **Add plugin** — then enables through
-  `setBundleEnabled`, and posts the restart only when the defaults allow it. With
-  auto-enable off the new copy stays disabled and nothing restarts. When no
-  restart happens the completion panel closes on a timer; install, enable, and
-  restart failures stay on screen with their reason instead.
+- **The install mode is a client-side decision.** Both install actions use the
+  version in the dialog input (so reinstall and downgrade are allowed). The pair
+  is remembered per browser in `localStorage['dsh-powerup:install-mode:v1']` and
+  seeded from the shared settings document
+  (`~/.dsh/dsh-powerup/settings.json`, mirrored into `localStorage` as a cache),
+  so the 能力增强 page supplies the defaults while the dialog keeps the choice the
+  user last made there. An automatic run installs disabled — the same shape as
+  **Add plugin** — then enables through `setBundleEnabled` when the mode asks for
+  it, and posts the restart only when the mode asks for it *and* the Host reports
+  the change needs one. With auto-enable off the new copy stays disabled; a
+  failed enable stops before any restart. When no restart happens the completion
+  panel closes on a timer; install, enable, and restart failures stay on screen
+  with their reason instead.
 - **The stop dialog is a body portal with host-dialog chrome.** `shell.overlay`
   is an absolute layer at `z-index: 20`, and the host jobs menu is a
   `document.body` portal at `z-index: 100`; a high z-index inside the overlay
