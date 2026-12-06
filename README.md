@@ -563,8 +563,16 @@ belongs to the session), and the snapshot is written back — and persisted — 
 close. It supports **continuous multi-turn Q&A** with **Chat**
 and **History** tabs. History is stored per **conversation**, each with an
 inline-editable title; a settings toggle can generate that title from the first
-message via one tiny, token-capped request. Messages appear immediately as
-pending bubbles; answers are **rendered as Markdown**; failures render inline.
+message via one tiny, token-capped request. Both the open conversation and the
+archive are **persisted on disk**, in the central Power-Up store
+(`~/.dsh/dsh-powerup/direct-ask-history.json`), so they survive a reload, a
+different browser and a profile move; only finished exchanges are written
+(a streaming or failed turn never reloads as a stuck bubble), and the file
+excerpts attached as context are kept by name only. The browser copy written by
+older releases is migrated into that file on first open. The title bar carries
+only the title, the new-chat "+" and the close button — no explanatory
+one-liner. Messages appear immediately as pending bubbles; answers are
+**rendered as Markdown**; failures render inline.
 Prior turns are flattened into a single user message per call, avoiding the
 "LLM_FAILED" error on the second message. "+" starts a new chat. This is
 deliberately **not an Agent**: it uses a single `llm.prepareCall` + stream call

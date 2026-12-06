@@ -87,6 +87,9 @@ const MANIFEST = [
   { file: 'features/dual-send/10-hooks.js', from: 9541, to: 9624 },
   // Minimal markdown renderer for model answers.
   { file: 'ui/40-markdown.js', from: 9625, to: 9763 },
+  // Direct ask: persisted conversation history (Host-backed, cached in memory).
+  // Added after the one-time split, so it has no line range to carve from.
+  { file: 'features/direct-ask/05-history.js' },
   // Direct ask: composer takeover + side-channel Q&A button.
   { file: 'features/direct-ask/10-button.js', from: 9764, to: 10322 },
   // Dual send: queued/interrupt composer buttons.

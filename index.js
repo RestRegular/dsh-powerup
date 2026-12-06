@@ -19,6 +19,11 @@
  *   POST /dsh-powerup/api/progress      → starts/polls/cancels a side-model
  *                                         task-progress summary (never writes
  *                                         to the session log or blocks the turn)
+ *   GET  /dsh-powerup/api/direct-ask-history → the persisted light-Q&A
+ *                                         conversations (one open per session
+ *                                         plus the shared archive)
+ *   POST /dsh-powerup/api/direct-ask-history → saves or clears them, so the
+ *                                         panel survives reloads and profiles
  *   tool powerup_step_read             → resolves a `dsh-step:` reference
  *                                         copied from the Trajectory menu into
  *                                         the raw session events it identifies
@@ -57,6 +62,11 @@ import {
 import { createStepReadTool } from './lib/step-tool.js';
 import { createProgressManager } from './lib/progress-manager.js';
 import { buildAskPrompt, cleanAskText, directAsk, generateTitle } from './lib/direct-ask.js';
+import {
+  DIRECT_ASK_HISTORY_FILE,
+  createDirectAskHistoryStore,
+  normalizeAskHistory,
+} from './lib/direct-ask-history.js';
 import {
   createQuickRepliesStore,
   createQuickRepliesTool,
@@ -112,6 +122,8 @@ const QUICK_REPLIES_ENABLED_FILE = 'quick-replies-enabled.json';
 const PROGRESS_REQUIREMENTS_FILE = 'progress-requirements.json';
 /** Story of generated progress reports, kept on disk so refreshes never drop history. */
 const PROGRESS_HISTORY_FILE = 'progress-history.json';
+/** Persisted light-Q&A conversations (one open per session + the shared archive). */
+const DIRECT_ASK_HISTORY_FILE_NAME = DIRECT_ASK_HISTORY_FILE;
 /** Legacy relative location inside a workspace, used only for migration. */
 const LEGACY_STORE_DIR = join('.dsh', 'dsh-powerup');
 
@@ -635,7 +647,7 @@ async function handle(req, res, ctx) {
 
   const url = new URL(req.url ?? ROUTE, 'http://localhost');
   const op = url.pathname.slice(ROUTE.length).replace(/^\/+/u, '') || url.searchParams.get('op') || '';
-  if (op !== '' && op !== 'restart' && op !== 'close' && op !== 'self-update' && op !== 'audit' && op !== 'job-kill' && op !== 'prompts' && op !== 'mask-rules' && op !== 'progress' && op !== 'progress-requirements' && op !== 'progress-history' && op !== 'direct-ask' && op !== 'ask-title' && op !== 'quick-replies' && op !== 'system-theme') {
+  if (op !== '' && op !== 'restart' && op !== 'close' && op !== 'self-update' && op !== 'audit' && op !== 'job-kill' && op !== 'prompts' && op !== 'mask-rules' && op !== 'progress' && op !== 'progress-requirements' && op !== 'progress-history' && op !== 'direct-ask' && op !== 'direct-ask-history' && op !== 'ask-title' && op !== 'quick-replies' && op !== 'system-theme') {
     sendJson(res, { ok: false, error: 'not-found' }, 404);
     return;
   }
@@ -782,6 +794,55 @@ async function handle(req, res, ctx) {
         mkdirSync(dirname(filePath), { recursive: true });
         writeFileSync(filePath, JSON.stringify({ records }, null, 2) + '\n', 'utf8');
         sendJson(res, { ok: true, records });
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500);
+      }
+      return;
+    }
+    sendJson(res, { ok: false, error: 'method-not-allowed' }, 405);
+    return;
+  }
+
+  if (op === 'direct-ask-history') {
+    const store = createDirectAskHistoryStore({
+      file: storePath(DIRECT_ASK_HISTORY_FILE_NAME),
+      readFile: readFileSync,
+      writeFile: writeFileSync,
+      mkdir: mkdirSync,
+      dirname,
+    });
+    if (req.method === 'GET') {
+      try {
+        const state = store.read();
+        sendJson(res, { ok: true, ...state });
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500);
+      }
+      return;
+    }
+    if (req.method === 'POST') {
+      let body;
+      try {
+        body = await readJsonBody(req, 4 * 1024 * 1024);
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 400);
+        return;
+      }
+      const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+      // A session id is only needed to touch one session's open conversation;
+      // an archive-only write (the legacy browser migration) carries none.
+      const touchesCurrent = body !== null && typeof body === 'object' && 'current' in body;
+      if (touchesCurrent && sessionId === '') {
+        sendJson(res, { ok: false, code: 'invalid-request', error: 'sessionId is required' }, 400);
+        return;
+      }
+      try {
+        // A clear request drops that session's open conversation; the archive is
+        // only replaced when the client sends an explicit list (it owns the
+        // ordering and the per-conversation titles).
+        const current = body?.action === 'clear' ? null : body?.current;
+        const state = store.save(sessionId, current, body?.conversations);
+        sendJson(res, { ok: true, ...state });
       } catch (error) {
         sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500);
       }
@@ -1446,6 +1507,7 @@ export const __test = {
   TASK_RESUME_FILE_NAME,
   PROGRESS_REQUIREMENTS_FILE,
   PROGRESS_HISTORY_FILE,
+  DIRECT_ASK_HISTORY_FILE_NAME,
   QUICK_REPLIES_FILE,
   QUICK_REPLIES_ENABLED_FILE,
   QUICK_REPLIES_PROMPT_SECTION,
@@ -1453,6 +1515,8 @@ export const __test = {
   QUICK_REPLIES_SECTION_NAME,
   QUICK_REPLIES_TEXT_SECTION_NAME,
   createProgressManager,
+  createDirectAskHistoryStore,
+  normalizeAskHistory,
   createQuickRepliesStore,
   createQuickRepliesTool,
   getQuickRepliesEnabled,

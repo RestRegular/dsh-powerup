@@ -1471,6 +1471,11 @@ const update = moduleExports.__test;
 
 assert.ok(/[.]dsh-powerup-prompt-new\{[^}]*white-space:nowrap/u.test(update.PROMPTS_CSS), 'the new-requirement button does not wrap its label');
 assert.ok(update.PROGRESS_CSS.includes('.dsh-powerup-directask-tabs{'), 'direct-ask uses separate chat/history tabs');
+assert.ok(!update.PROGRESS_CSS.includes('.dsh-powerup-directask-subtitle'), 'the "no system prompt" one-liner is gone from the title bar');
+assert.ok(update.PROGRESS_CSS.includes('.dsh-powerup-directask-spacer{'), 'the title bar keeps a spacer so the controls stay right-aligned');
+assert.ok(!/t\('directAsk\.subtitle'\)/u.test(source), 'the title bar no longer renders the subtitle');
+assert.equal(update.DICT.zh['directAsk.subtitle'], undefined, 'the retired subtitle copy is gone from the zh dictionary');
+assert.equal(update.DICT.en['directAsk.subtitle'], undefined, 'the retired subtitle copy is gone from the en dictionary');
 assert.equal(typeof update.renderMarkdown, 'function', 'markdown renderer is exported');
 assert.ok(/function findComposerSeat\(/u.test(source), 'direct-ask locates the real host composer');
 assert.ok(/function findLastTurnTail\(/u.test(source), 'quick replies locate the last assistant turn-tail');
@@ -1651,6 +1656,92 @@ assert.ok(/function createComposerTakeover\(/u.test(source), 'direct-ask snapsho
   assert.ok(/const actionsRef = useRef\(inputActions\)/u.test(source),
     'the host input face is read through a ref so the snapshot effect never re-runs mid-open');
   assert.ok(!/inputActions\?\.setDraft\(''\)/u.test(source), 'direct ask never blanks the composer outside the borrow helper');
+}
+{
+  // Persisted history: the panel reads and writes through the Host route, and
+  // the browser-only copy from older releases is migrated once.
+  const {
+    ASK_HISTORY_API,
+    ASK_HISTORY_LEGACY_KEY,
+    askHistoryState,
+    applyAskHistory,
+    loadAskHistory,
+    saveAskHistory,
+    readLegacyAskHistory,
+    dropLegacyAskHistory,
+  } = update;
+  assert.equal(ASK_HISTORY_API, '/dsh-powerup/api/direct-ask-history', 'history has its own Host route');
+  assert.ok(/dsh-powerup:directask:history:v1/u.test(ASK_HISTORY_LEGACY_KEY), 'the legacy browser key is still known');
+  assert.ok(/useAskHistory/u.test(source), 'the panel subscribes to the history mirror');
+  assert.ok(!/localStorage\.setItem\('dsh-powerup:directask:history:v1'/u.test(source),
+    'history is no longer written to the browser only');
+  assert.ok(/const conversationRef = useRef\(conversation\)/u.test(source),
+    'the latest conversation is readable from async callbacks');
+  assert.ok(/void saveAskHistory\(sessionRef\.current, conversationRef\.current\)/u.test(source),
+    'a finished exchange is written through to the Host');
+  assert.ok(/askHistoryState\.rev \+= 1/u.test(source), 'every write bumps the mirror revision');
+
+  // The legacy reader tolerates a missing/broken entry.
+  assert.deepEqual(readLegacyAskHistory(), []);
+  const storage = new Map();
+  const savedStorage = globalThis.localStorage;
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: {
+      getItem: (key) => (storage.has(key) ? storage.get(key) : null),
+      setItem: (key, value) => storage.set(key, String(value)),
+      removeItem: (key) => storage.delete(key),
+    },
+    configurable: true,
+  });
+  storage.set(ASK_HISTORY_LEGACY_KEY, JSON.stringify([{ id: 'c-old', turns: [{ question: 'q', answer: 'a' }] }]));
+  assert.equal(readLegacyAskHistory().length, 1, 'the legacy history is readable');
+  dropLegacyAskHistory();
+  assert.equal(storage.has(ASK_HISTORY_LEGACY_KEY), false, 'the legacy copy is dropped after migration');
+  storage.set(ASK_HISTORY_LEGACY_KEY, '{broken');
+  assert.deepEqual(readLegacyAskHistory(), [], 'a broken legacy entry reads as empty');
+
+  // Loading and saving go through the Host route and adopt its normalized copy.
+  const calls = [];
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push([url, init?.method ?? 'GET', init?.body]);
+    if ((init?.method ?? 'GET') === 'POST') {
+      const payload = JSON.parse(init.body);
+      return {
+        async json() {
+          return {
+            ok: true,
+            version: 2,
+            current: payload.current === undefined ? { 'session-1': { id: 'c-1', turns: [{ question: 'q', answer: 'a' }] } } : payload.current,
+            conversations: payload.conversations ?? [{ id: 'c-1', title: 't', turns: [{ question: 'q', answer: 'a' }] }],
+          };
+        },
+      };
+    }
+    return {
+      async json() {
+        return { ok: true, version: 2, current: { 'session-1': { id: 'c-1', turns: [{ question: 'q', answer: 'a' }] } }, conversations: [] };
+      },
+    };
+  };
+  applyAskHistory(null);
+  askHistoryState.loaded = false;
+  const loaded = await loadAskHistory(true);
+  assert.equal(loaded.current['session-1'].id, 'c-1', 'the Host store is loaded');
+  assert.equal(calls[0][0], ASK_HISTORY_API);
+  const posted = await saveAskHistory('session-1', { id: 'c-1', turns: [{ question: 'q', answer: 'a' }] }, []);
+  assert.equal(posted.ok, true);
+  assert.equal(calls[calls.length - 1][1], 'POST');
+  // An archive-only save must not send a `current` field at all.
+  await saveAskHistory('session-1', undefined, [{ id: 'c-2', turns: [{ question: 'q2', answer: 'a2' }] }]);
+  const body = JSON.parse(calls[calls.length - 1][2]);
+  assert.equal('current' in body, false, 'an archive save leaves the open conversation untouched');
+  // A clear request sends an explicit null.
+  await saveAskHistory('session-1', null);
+  assert.equal(JSON.parse(calls[calls.length - 1][2]).current, null, 'clearing sends an explicit null');
+  globalThis.fetch = savedFetch;
+  Object.defineProperty(globalThis, 'localStorage', { value: savedStorage, configurable: true });
+  applyAskHistory(null);
 }
 {
   // End-to-end through the component: one click opens the panel, blanks the
@@ -2630,6 +2721,43 @@ assert.equal(cancelled, 1, 'forced action cancels the running agent before the r
   );
   assert.equal(askEmpty.status, 400);
   assert.equal(JSON.parse(askEmpty.body).code, 'invalid-request');
+
+  // The light-Q&A history lives in the central store next to the other files,
+  // so a reload (or another browser) still finds the conversations.
+  assert.ok(storePath(host.__test.DIRECT_ASK_HISTORY_FILE_NAME).endsWith('direct-ask-history.json'));
+  const historyGet = fakeResponse();
+  await host.__test.handle({
+    method: 'GET', url: '/dsh-powerup/api/direct-ask-history', headers: {},
+    socket: { remoteAddress: '127.0.0.1' },
+  }, historyGet, { get: () => undefined });
+  assert.equal(historyGet.status, 200);
+  const historyBody = JSON.parse(historyGet.body);
+  assert.equal(historyBody.ok, true);
+  assert.equal(typeof historyBody.current, 'object', 'the route reports the open conversation per session');
+  assert.ok(Array.isArray(historyBody.conversations), 'the route reports the archive');
+  const historyNoSession = fakeResponse();
+  await host.__test.handle(
+    fakeJsonRequest('/dsh-powerup/api/direct-ask-history', { current: null }),
+    historyNoSession,
+    { get: () => undefined },
+  );
+  assert.equal(historyNoSession.status, 400, 'a save without a session id is rejected');
+  assert.equal(JSON.parse(historyNoSession.body).code, 'invalid-request');
+  // An archive-only write (the legacy browser migration) carries no session id.
+  const historyArchiveOnly = fakeResponse();
+  await host.__test.handle(
+    fakeJsonRequest('/dsh-powerup/api/direct-ask-history', { conversations: [] }),
+    historyArchiveOnly,
+    { get: () => undefined },
+  );
+  assert.equal(historyArchiveOnly.status, 200, 'an archive-only save needs no session id');
+  assert.equal(JSON.parse(historyArchiveOnly.body).ok, true);
+  const historyGetMethod = fakeResponse();
+  await host.__test.handle({
+    method: 'PUT', url: '/dsh-powerup/api/direct-ask-history', headers: {},
+    socket: { remoteAddress: '127.0.0.1' },
+  }, historyGetMethod, { get: () => undefined });
+  assert.equal(historyGetMethod.status, 405, 'only GET and POST are accepted');
 }
 
 // Prompts and mask rules live in one central ~/.dsh/dsh-powerup file holding
@@ -2809,6 +2937,7 @@ assert.ok(pkg.files.includes('lib/restart.js'));
 assert.ok(pkg.files.includes('lib/restart-helper.cjs'));
 assert.ok(pkg.files.includes('lib/step-reference.js'));
 assert.ok(pkg.files.includes('lib/step-tool.js'));
+assert.ok(pkg.files.includes('lib/direct-ask-history.js'), 'the persisted light-Q&A history ships with the package');
 assert.ok(pkg.files.includes('locale/*.json'));
 for (const localeFile of ['en.json', 'zh.json']) {
   const dict = JSON.parse(fs.readFileSync(path.join(root, 'locale', localeFile), 'utf8'));

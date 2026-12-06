@@ -98,7 +98,7 @@
       const requirementCreateDraft = { workspaceId: null, title: '', text: '', scope: 'current' };
       /** Fallback bucket when the hero cannot resolve an owning workspace yet. */
       const UNSCOPED_WORKSPACE = '__unscoped__';
-      const VERSION = '0.19.21';
+      const VERSION = '0.19.23';
       const MENU_GAP = 8;
       const MENU_WIDTH = 248;
       /** Reference scheme understood by the Host's `powerup_step_read` tool. */
@@ -488,7 +488,6 @@
           'directAsk.label': '直接问答',
           'directAsk.hint': '不启动 Agent，直接问模型（无工具/技能）',
           'directAsk.title': '轻量问答',
-          'directAsk.subtitle': '不加载系统提示词、工具或技能，仅回答问题',
           'directAsk.placeholder': '输入你的问题…',
           'directAsk.send': '发送',
           'directAsk.sending': '正在回答…',
@@ -501,7 +500,7 @@
           'directAsk.copied': '已复制',
           'directAsk.close': '关闭',
           'directAsk.hide': '隐藏弹窗',
-          'directAsk.showHint': '在下方原始输入框中直接输入问题并发送；可继续追问，点「+」开启新对话，点「◷」查看历史。发送只作用于轻量问答，不会写入当前会话。',
+          'directAsk.showHint': '在下方原始输入框中直接输入问题并发送；可继续追问，点「+」开启新对话，切到「历史记录」查看已保存的对话。发送只作用于轻量问答，不会写入当前会话。',
           'directAsk.newChat': '新对话',
           'directAsk.tabChat': '问答',
           'directAsk.noAnswer': '（无回答）',
@@ -947,7 +946,6 @@
           'directAsk.label': 'Direct ask',
           'directAsk.hint': 'Ask the model without an Agent (no tools or skills)',
           'directAsk.title': 'Direct ask',
-          'directAsk.subtitle': 'No system prompt, tools or skills — just an answer',
           'directAsk.placeholder': 'Type your question…',
           'directAsk.send': 'Send',
           'directAsk.sending': 'Answering…',
@@ -960,7 +958,7 @@
           'directAsk.copied': 'Copied',
           'directAsk.close': 'Close',
           'directAsk.hide': 'Hide dialog',
-          'directAsk.showHint': 'Type in the composer below and send; follow up anytime, "+" starts a new chat, "◷" shows history. Sending answers here only — it never writes to the session.',
+          'directAsk.showHint': 'Type in the composer below and send; follow up anytime, "+" starts a new chat, the History tab lists the saved conversations. Sending answers here only — it never writes to the session.',
           'directAsk.newChat': 'New chat',
           'directAsk.tabChat': 'Chat',
           'directAsk.noAnswer': '(no answer)',
@@ -5058,7 +5056,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
 .dsh-powerup-directask-history-list button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:6px 8px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;text-align:left;cursor:pointer}
 .dsh-powerup-directask-history-title{color:var(--dsw-alias-label-primary);font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .dsh-powerup-directask-history-meta{color:var(--dsw-alias-label-tertiary);font-size:10px}
-.dsh-powerup-directask-subtitle{flex:1 1 auto;min-width:0;color:var(--dsw-alias-label-tertiary);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-powerup-directask-spacer{flex:1 1 auto;min-width:0}
 .dsh-powerup-directask-titlebtn,.dsh-powerup-directask-close{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:15px;line-height:1;cursor:pointer}
 .dsh-powerup-directask-titlebtn:hover,.dsh-powerup-directask-titlebtn.on,.dsh-powerup-directask-close:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dsh-powerup-directask-tabs{display:flex;flex:none;gap:2px;padding:0 12px;border-bottom:.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
@@ -10125,6 +10123,160 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
        * model — no Agent, system prompt, tools or skills. Supports continuous
        * multi-turn Q&A and a browsable/clearable history of past exchanges.
        */
+      // ------------------------------------------------------------------
+      // Direct ask: persisted conversation history
+      //
+      // The light Q&A conversations live on the Host, in the central store
+      // directory (`~/.dsh/dsh-powerup/direct-ask-history.json`), so they
+      // survive a reload, another browser and a profile move. The browser cache
+      // below is only a mirror: it makes the panel paint instantly and keeps
+      // the feature usable for this session when the Host is unreachable.
+      // ------------------------------------------------------------------
+      /** Host route holding the open conversation per session + the archive. */
+      const ASK_HISTORY_API = '/dsh-powerup/api/direct-ask-history';
+      /** Legacy browser-only key: read once, then migrated into the Host store. */
+      const ASK_HISTORY_LEGACY_KEY = 'dsh-powerup:directask:history:v1';
+
+      /**
+       * The mirror. `rev` is bumped on every write so a component effect can
+       * depend on it (the object identity itself never changes).
+       */
+      const askHistoryState = { loaded: false, rev: 0, current: {}, conversations: [] };
+      const askHistoryListeners = new Set();
+
+      function emitAskHistory() {
+        for (const fn of [...askHistoryListeners]) {
+          try { fn(); } catch { /* one listener must not break the rest */ }
+        }
+      }
+
+      /** Adopt a Host payload (or a locally computed one) into the mirror. */
+      function applyAskHistory(payload) {
+        askHistoryState.current = payload !== null && typeof payload?.current === 'object' && payload.current !== null
+          ? payload.current : {};
+        askHistoryState.conversations = Array.isArray(payload?.conversations) ? payload.conversations : [];
+        askHistoryState.loaded = true;
+        askHistoryState.rev += 1;
+        emitAskHistory();
+      }
+
+      /**
+       * Read the browser-only history written by older releases. Used once, to
+       * seed the Host store so upgrading users keep their conversations.
+       * @returns {Array<object>}
+       */
+      function readLegacyAskHistory() {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(ASK_HISTORY_LEGACY_KEY) || '[]');
+          return (Array.isArray(parsed) ? parsed : []).filter((h) => h !== null && typeof h === 'object');
+        } catch {
+          return [];
+        }
+      }
+
+      /** Forget the legacy copy once its records are safely on disk. */
+      function dropLegacyAskHistory() {
+        try { localStorage.removeItem(ASK_HISTORY_LEGACY_KEY); } catch { /* ignore */ }
+      }
+
+      /** One in-flight GET, shared by every mounted panel. */
+      let askHistoryLoad = null;
+
+      /**
+       * Load the persisted conversations from the Host.
+       * @param {boolean} [force] reload even when a cached copy exists
+       * @returns {Promise<object>} the mirror
+       */
+      function loadAskHistory(force) {
+        if (askHistoryState.loaded && force !== true) return Promise.resolve(askHistoryState);
+        if (askHistoryLoad !== null) return askHistoryLoad;
+        if (typeof fetch !== 'function') {
+          applyAskHistory(null);
+          return Promise.resolve(askHistoryState);
+        }
+        askHistoryLoad = (async () => {
+          try {
+            const response = await fetch(ASK_HISTORY_API, { headers: { accept: 'application/json' } });
+            const body = await response.json();
+            if (body?.ok === true) {
+              applyAskHistory(body);
+              // Nothing stored yet but a legacy browser copy exists: hand it to
+              // the Host, then drop it so the migration runs exactly once.
+              const legacy = readLegacyAskHistory();
+              if (legacy.length > 0
+                && askHistoryState.conversations.length === 0
+                && Object.keys(askHistoryState.current).length === 0) {
+                const migrated = await saveAskHistory('', undefined, legacy);
+                if (migrated !== null) dropLegacyAskHistory();
+              }
+            }
+          } catch {
+            /* Host unavailable: keep whatever this session already has. */
+          } finally {
+            askHistoryLoad = null;
+            // A failed load still counts as "asked": the panel then keeps
+            // whatever this session already has instead of retrying forever.
+            if (!askHistoryState.loaded) {
+              askHistoryState.loaded = true;
+              emitAskHistory();
+            }
+          }
+          return askHistoryState;
+        })();
+        return askHistoryLoad;
+      }
+
+      /**
+       * Store one session's open conversation plus the archive.
+       * @param {string} sessionId
+       * @param {object|null|undefined} current the open conversation, null to
+       *   drop it, undefined to leave the stored one alone
+       * @param {Array<object>} [conversations] the archive, when it changed
+       * @returns {Promise<object|null>} the stored document, or null on failure
+       */
+      async function saveAskHistory(sessionId, current, conversations) {
+        const key = typeof sessionId === 'string' ? sessionId : '';
+        const nextCurrent = { ...askHistoryState.current };
+        if (current === null) delete nextCurrent[key];
+        else if (current !== undefined) nextCurrent[key] = current;
+        const nextConversations = Array.isArray(conversations)
+          ? conversations.slice()
+          : askHistoryState.conversations;
+        applyAskHistory({ current: nextCurrent, conversations: nextConversations });
+        if (typeof fetch !== 'function') return null;
+        try {
+          const response = await fetch(ASK_HISTORY_API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'application/json' },
+            body: JSON.stringify({
+              sessionId: key,
+              ...(current === undefined ? {} : { current }),
+              conversations: Array.isArray(conversations) ? conversations : undefined,
+            }),
+          });
+          const body = await response.json();
+          if (body?.ok !== true) return null;
+          // The Host is authoritative: it drops unfinished turns and re-titles
+          // an untitled conversation, so adopt its normalized copy.
+          applyAskHistory(body);
+          return body;
+        } catch {
+          /* Keep the optimistic mirror: this session still shows its history. */
+          return null;
+        }
+      }
+
+      /** Subscribe one component to the history mirror, loading it once. */
+      function useAskHistory() {
+        const [, tick] = useState(0);
+        useEffect(() => {
+          const listener = () => tick((n) => n + 1);
+          askHistoryListeners.add(listener);
+          void loadAskHistory();
+          return () => askHistoryListeners.delete(listener);
+        }, []);
+        return askHistoryState;
+      }
       /** Find the composer seat DOM node for a session (stable DSH data attributes). */
       function findComposerSeat(sessionId) {
         if (typeof document === 'undefined' || document === null) return null;
@@ -10291,18 +10443,13 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           turns: [],
           at: Date.now(),
         }));
-        /** Archived conversations, newest first: [{id, title, at, turns}]. */
-        const [history, setHistory] = useState(() => {
-          try {
-            const parsed = JSON.parse(localStorage.getItem('dsh-powerup:directask:history:v1') || '[]');
-            return (Array.isArray(parsed) ? parsed : []).map((h) => ({
-              id: h.id ?? `c-${Math.random().toString(36).slice(2)}`,
-              title: typeof h.title === 'string' ? h.title : String(h.turns?.[0]?.question ?? '').slice(0, 40),
-              at: h.at ?? Date.now(),
-              turns: Array.isArray(h.turns) ? h.turns : [],
-            }));
-          } catch { return []; }
-        });
+        /**
+         * Archived conversations, newest first: [{id, title, at, turns}].
+         * They live in the Host store under `~/.dsh/dsh-powerup`, so they
+         * survive reloads, other browsers and profile moves.
+         */
+        const askHistory = useAskHistory();
+        const history = askHistory.conversations;
         const [editingTitle, setEditingTitle] = useState(false);
         const [titleDraft, setTitleDraft] = useState('');
         const turns = conversation.turns;
@@ -10332,6 +10479,10 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         const bottomRef = useRef(null);
         const sessionRef = useRef(sessionId);
         sessionRef.current = sessionId;
+        // Latest conversation, readable from async callbacks without making
+        // every one of them depend on the state value.
+        const conversationRef = useRef(conversation);
+        conversationRef.current = conversation;
         // Same reason as the input face below: a changing `ctx` identity must
         // not re-run the snapshot effect, or its cleanup would restore the draft
         // and the re-run would re-stash the wrong (already blanked) text.
@@ -10352,14 +10503,70 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         busyRef.current = busy;
         const t = useCallback((key, params) => translateCurrent(key, params), []);
 
+        /**
+         * Replace the archive and write it through to the Host store. The
+         * mirror updates first so the list repaints immediately.
+         * @param {Array<object>} next archived conversations, newest first
+         */
         const persistHistory = useCallback((next) => {
-          setHistory(next);
-          try { localStorage.setItem('dsh-powerup:directask:history:v1', JSON.stringify(next.slice(0, 30))); } catch { /* ignore */ }
+          void saveAskHistory(sessionRef.current, undefined, next);
         }, []);
-        /** Update the current conversation's turns immutably. */
+        /**
+         * Update the current conversation's turns immutably. The ref is the
+         * source of truth for the next value, so two updates in one tick (add
+         * the pending turn, then fill the answer) never race each other and an
+         * async callback can persist the freshest copy.
+         */
         const updateTurns = useCallback((fn) => {
-          setConversation((cur) => ({ ...cur, turns: typeof fn === 'function' ? fn(cur.turns) : fn }));
+          const cur = conversationRef.current;
+          const next = { ...cur, turns: typeof fn === 'function' ? fn(cur.turns) : fn };
+          conversationRef.current = next;
+          setConversation(next);
+          return next;
         }, []);
+        /** Patch other conversation fields (title) without touching the turns. */
+        const patchConversation = useCallback((fields) => {
+          const next = { ...conversationRef.current, ...fields };
+          conversationRef.current = next;
+          setConversation(next);
+          return next;
+        }, []);
+
+        // Adopt this session's stored conversation once the Host store has
+        // answered, and re-adopt on a session switch (each session keeps its own
+        // open chat). Runs once per session id afterwards, so saving — which
+        // bumps the mirror revision — never overwrites what the user is reading.
+        const adoptedRef = useRef({ sessionId: '', done: false });
+        useEffect(() => {
+          if (!askHistory.loaded) return;
+          const id = sessionRef.current;
+          if (typeof id !== 'string' || id === '') return;
+          const adopted = adoptedRef.current;
+          if (adopted.done && adopted.sessionId === id) return;
+          // The user already exchanged something before the store answered:
+          // that is this session's live chat, so never replace it with disk.
+          if (!adopted.done && conversationRef.current.turns.length > 0) {
+            adoptedRef.current = { sessionId: id, done: true };
+            return;
+          }
+          // Leaving a session: flush its open chat under its own id first, so a
+          // switch can never strand the turns of the session we are leaving.
+          if (adopted.done && adopted.sessionId !== '' && conversationRef.current.turns.length > 0) {
+            void saveAskHistory(adopted.sessionId, conversationRef.current);
+          }
+          adoptedRef.current = { sessionId: id, done: true };
+          const saved = askHistory.current[id];
+          const next = saved === null || saved === undefined
+            ? { id: `c-${Date.now()}`, title: '', turns: [], at: Date.now() }
+            : {
+              id: saved.id ?? `c-${Date.now()}`,
+              title: typeof saved.title === 'string' ? saved.title : '',
+              at: saved.at ?? Date.now(),
+              turns: Array.isArray(saved.turns) ? saved.turns : [],
+            };
+          conversationRef.current = next;
+          setConversation(next);
+        }, [askHistory.loaded, askHistory.rev, sessionId]);
 
         // Resolve and pin the composer seat while open.
         useEffect(() => {
@@ -10491,7 +10698,9 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           if (q === '') { setError(t('directAsk.empty')); return; }
           const priorContext = filesRef.current.slice();
           const historyMsgs = [];
-          for (const turn of turns) {
+          // Read the ref, not the render snapshot: a follow-up sent in the same
+          // tick as the previous answer must still see that answer.
+          for (const turn of conversationRef.current.turns) {
             if (turn.pending || !turn.answer || turn.error) continue;
             historyMsgs.push({ role: 'user', text: turn.question });
             historyMsgs.push({ role: 'assistant', text: turn.answer });
@@ -10507,16 +10716,17 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           clearComposerDraft();
           filesRef.current = [];
           pruneAddedAttachments();
-          if (!conversation.title) {
+          if (!conversationRef.current.title) {
             const fallback = q.slice(0, 40);
-            setConversation((cur) => ({ ...cur, title: fallback }));
+            patchConversation({ title: fallback });
             if (settings.directAskAutoTitle) {
               void fetch(ASK_TITLE_API, {
                 method: 'POST', headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ firstMessage: q }),
               }).then((r) => r.json()).then((body) => {
                 if (body?.ok && typeof body.title === 'string' && body.title.trim() !== '') {
-                  setConversation((cur) => ({ ...cur, title: body.title.trim().slice(0, 60) }));
+                  const titled = patchConversation({ title: body.title.trim().slice(0, 60) });
+                  void saveAskHistory(sessionRef.current, titled);
                 }
               }).catch(() => { /* keep the fallback title */ });
             }
@@ -10543,8 +10753,11 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
               : turn)));
           } finally {
             setBusy(false);
+            // Persist the finished exchange. The Host drops pending/error turns
+            // itself, so a failure never reloads as a stuck bubble.
+            void saveAskHistory(sessionRef.current, conversationRef.current);
           }
-        }, [turns, t, conversation.title, settings.directAskAutoTitle, clearComposerDraft, updateTurns, pruneAddedAttachments]);
+        }, [t, settings.directAskAutoTitle, clearComposerDraft, updateTurns, patchConversation, pruneAddedAttachments]);
 
         // Intercept the host Send button and plain Enter while Direct Ask is open.
         // Capture phase runs before React's bubble handler, so the message never
@@ -10592,46 +10805,61 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           return () => document.removeEventListener('keydown', onKey, true);
         }, [open]);
 
+        /**
+         * Fold the open conversation into the archive (newest first), replacing
+         * any earlier copy of the same id.
+         * @returns {Array<object>} the archive the caller should store
+         */
         const archiveCurrent = useCallback(() => {
-          if (conversation.turns.length === 0) return history;
+          const cur = conversationRef.current;
+          if (cur.turns.length === 0) return history;
           const record = {
-            id: conversation.id,
-            title: conversation.title || String(conversation.turns[0]?.question ?? '').slice(0, 40),
-            at: conversation.at,
-            turns: conversation.turns,
+            id: cur.id,
+            title: cur.title || String(cur.turns[0]?.question ?? '').slice(0, 40),
+            at: cur.at,
+            turns: cur.turns,
           };
           return [record, ...history.filter((h) => h.id !== record.id)];
-        }, [conversation, history]);
+        }, [history]);
 
         const newChat = useCallback(() => {
-          persistHistory(archiveCurrent());
-          setConversation({ id: `c-${Date.now()}`, title: '', turns: [], at: Date.now() });
+          const archived = archiveCurrent();
+          const next = { id: `c-${Date.now()}`, title: '', turns: [], at: Date.now() };
+          conversationRef.current = next;
+          setConversation(next);
+          // One write carries both halves: the emptied panel and the archive.
+          void saveAskHistory(sessionRef.current, next, archived);
           setEditingTitle(false);
           setError('');
           setActiveTab('chat');
-        }, [archiveCurrent, persistHistory]);
+        }, [archiveCurrent]);
 
         const openArchived = useCallback((entry) => {
-          persistHistory(archiveCurrent().filter((h) => h.id !== entry.id));
-          setConversation({
+          const archived = archiveCurrent().filter((h) => h.id !== entry.id);
+          const next = {
             id: entry.id,
             title: entry.title || String(entry.turns?.[0]?.question ?? '').slice(0, 40),
             turns: Array.isArray(entry.turns) ? entry.turns : [],
             at: entry.at ?? Date.now(),
-          });
+          };
+          conversationRef.current = next;
+          setConversation(next);
+          // The reopened chat leaves the archive in the same write.
+          void saveAskHistory(sessionRef.current, next, archived);
           setEditingTitle(false);
           setActiveTab('chat');
-        }, [archiveCurrent, persistHistory]);
+        }, [archiveCurrent]);
 
         const saveTitle = useCallback(() => {
           const next = titleDraft.trim().slice(0, 60);
           if (next !== '') {
-            setConversation((cur) => ({ ...cur, title: next }));
-            setHistory((cur) => cur.map((h) => (h.id === conversation.id ? { ...h, title: next } : h)));
-            try { localStorage.setItem('dsh-powerup:directask:history:v1', JSON.stringify(history.map((h) => (h.id === conversation.id ? { ...h, title: next } : h)).slice(0, 30))); } catch { /* ignore */ }
+            const titled = patchConversation({ title: next });
+            // The archive copy carries the same id, so keep its title in sync.
+            const archived = history.map((h) => (h.id === titled.id ? { ...h, title: next } : h));
+            void saveAskHistory(sessionRef.current, titled, archived);
           }
           setEditingTitle(false);
-        }, [titleDraft, conversation.id, history]);
+        }, [titleDraft, history, patchConversation]);
 
         const clearHistory = useCallback(() => {
           if (typeof window !== 'undefined' && typeof window.confirm === 'function'
@@ -10706,7 +10934,10 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
               title: t('directAsk.editTitle'),
               onClick: () => { setTitleDraft(conversation.title || ''); setEditingTitle(true); },
             }, '✎'),
-            h('span', { className: 'dsh-powerup-directask-subtitle' }, t('directAsk.subtitle')),
+            // The bar keeps only the title, the new-chat "+" and the close
+            // button: a "no system prompt" one-liner is noise once the feature
+            // is known, and it pushed the title away from the controls.
+            h('span', { className: 'dsh-powerup-directask-spacer' }),
             h('button', {
               type: 'button', className: 'dsh-powerup-directask-titlebtn',
               title: t('directAsk.newChat'), onClick: newChat,
@@ -13595,6 +13826,14 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           RequirementPicker,
           requirementForWorkspace: requirementsForWorkspace,
           DirectAskButton,
+          ASK_HISTORY_API,
+          ASK_HISTORY_LEGACY_KEY,
+          askHistoryState,
+          applyAskHistory,
+          loadAskHistory,
+          saveAskHistory,
+          readLegacyAskHistory,
+          dropLegacyAskHistory,
           writeComposerDraft,
           borrowComposerDraft,
           returnComposerDraft,
