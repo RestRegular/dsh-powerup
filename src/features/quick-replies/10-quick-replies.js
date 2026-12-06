@@ -6,6 +6,8 @@
       const quickRepliesCache = new Map();
       /** Last flag pushed to the Host, so we only POST on a real change. */
       let hostQuickRepliesEnabled = null;
+      /** Last mode pushed to the Host, same reason. */
+      let hostQuickRepliesMode = null;
 
       /** Mirror the settings toggle to the Host so it can add/remove the tool and prompt section. */
       function syncQuickRepliesEnabled(enabled) {
@@ -18,6 +20,24 @@
           body: JSON.stringify({ action: 'set-enabled', enabled: value }),
         }).catch(() => {
           hostQuickRepliesEnabled = null; // allow a retry after a transient failure
+        });
+      }
+
+      /**
+       * Mirror the mode selector to the Host. In `tool` mode the Host registers
+       * the `powerup_quick_replies` tool; in `text` mode it registers the prompt
+       * section that documents the fenced block instead.
+       */
+      function syncQuickRepliesMode(mode) {
+        const value = mode === 'text' ? 'text' : 'tool';
+        if (hostQuickRepliesMode === value) return;
+        hostQuickRepliesMode = value;
+        void fetch(QUICK_REPLIES_API, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'set-mode', mode: value }),
+        }).catch(() => {
+          hostQuickRepliesMode = null; // allow a retry after a transient failure
         });
       }
 
@@ -60,6 +80,9 @@
        */
       function QuickReplies({ sessionId, inputActions, useInput, ctx, t: translate }) {
         const settings = useSettings();
+        // 'tool' = the Agent calls the Host tool; 'text' = it appends a fenced
+        // `powerup-replies` block that we parse out of the rendered reply.
+        const mode = settings.quickRepliesMode === 'text' ? 'text' : 'tool';
         const ownerId = quickOwnerId(sessionId);
         const ownerRef = useRef(ownerId);
         ownerRef.current = ownerId;
@@ -76,6 +99,9 @@
         }));
         const stateRef = useRef(state);
         stateRef.current = state;
+        // Read by callbacks that must not be re-created when the mode changes.
+        const modeRef = useRef(mode);
+        modeRef.current = mode;
 
         const applyState = useCallback((next) => {
           const value = {
@@ -87,9 +113,10 @@
           setState(value);
         }, []);
 
-        // Poll the Host store while a session is active.
+        // Poll the Host store while a session is active (tool mode only; text
+        // mode reads the options straight out of the rendered reply).
         useEffect(() => {
-          if (!settings.quickReplies || ownerId === '') {
+          if (!settings.quickReplies || ownerId === '' || mode !== 'tool') {
             applyState({ options: [], version: '' });
             return undefined;
           }
@@ -111,7 +138,43 @@
           void refresh();
           const timer = window.setInterval(refresh, 700);
           return () => { alive = false; window.clearInterval(timer); };
-        }, [settings.quickReplies, ownerId, applyState]);
+        }, [settings.quickReplies, mode, ownerId, applyState]);
+
+        // Text mode: watch the rendered reply for the sentinel block, hide the
+        // raw block, and publish its options. The block belongs to the last
+        // assistant reply, so a user message retires it (checked in the finder).
+        // A block the user already answered (or dismissed) is remembered by its
+        // flow key, so a slow re-render cannot resurrect the options.
+        const dismissedRef = useRef('');
+        useEffect(() => {
+          if (!settings.quickReplies || mode !== 'text' || ownerId === '') {
+            if (mode === 'text') applyState({ options: [], version: '' });
+            return undefined;
+          }
+          let alive = true;
+          const scan = () => {
+            if (!alive) return;
+            const found = findQuickReplyTextBlock(ownerRef.current);
+            if (found === null) {
+              if (stateRef.current.options.length > 0) applyState({ options: [], version: '' });
+              return;
+            }
+            hideQuickReplyTextBlock(found.block);
+            if (found.flowKey !== '' && found.flowKey === dismissedRef.current) {
+              if (stateRef.current.options.length > 0) applyState({ options: [], version: '' });
+              return;
+            }
+            const current = stateRef.current.options;
+            const same = current.length === found.options.length
+              && found.options.every((option, index) => option.label === current[index]?.label
+                && option.message === current[index]?.message);
+            if (same) return;
+            applyState({ options: found.options, version: found.flowKey });
+          };
+          scan();
+          const timer = window.setInterval(scan, 400);
+          return () => { alive = false; window.clearInterval(timer); };
+        }, [settings.quickReplies, mode, ownerId, applyState]);
 
         // Mount a small container inside the last assistant turn-tail, just
         // above its IconActions row (copy / like / branch). The tail is
@@ -147,6 +210,14 @@
           const version = stateRef.current.version;
           if (id === '') return;
           applyState({ options: [], version: '' });
+          // Text mode keeps no Host record: the options live in the reply DOM,
+          // and the block stays hidden because a user message retires them.
+          // Remember the dismissed block so the scan cannot re-add it before
+          // the user's own row has rendered.
+          if (modeRef.current === 'text') {
+            dismissedRef.current = version;
+            return;
+          }
           void quickRepliesRequest(id, 'clear', { action: 'clear', version }).catch(() => {});
         }, [applyState]);
 

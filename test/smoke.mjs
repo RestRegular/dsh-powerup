@@ -796,7 +796,36 @@ class FakeNode {
 
   appendChild(child) {
     this.children.push(child);
+    child.parent = this;
     return child;
+  }
+
+  /** Walk up the tree matching a simple attribute/class compound selector. */
+  closest(selector) {
+    const compound = parseCompound(selector.trim());
+    let node = this;
+    while (node !== undefined && node !== null) {
+      if (nodeMatches(node, compound)) return node;
+      node = node.parent;
+    }
+    return null;
+  }
+
+  /** Document order between two nodes of the same tree (subset of the DOM API). */
+  compareDocumentPosition(other) {
+    const chain = (node) => {
+      const path = [];
+      for (let cursor = node; cursor !== undefined && cursor !== null; cursor = cursor.parent) path.unshift(cursor);
+      return path;
+    };
+    const mine = chain(this);
+    const theirs = chain(other);
+    let index = 0;
+    while (index < mine.length && index < theirs.length && mine[index] === theirs[index]) index += 1;
+    if (index === mine.length) return 0x14; // other is a descendant: FOLLOWING|CONTAINED_BY
+    if (index === theirs.length) return 0x02; // other is an ancestor: PRECEDING
+    const siblings = mine[index - 1].children;
+    return siblings.indexOf(mine[index]) < siblings.indexOf(theirs[index]) ? 0x04 : 0x02;
   }
 
   setAttribute(name, value) {
@@ -828,6 +857,20 @@ class FakeNode {
       }
     }
     return null;
+  }
+
+  querySelectorAll(selector) {
+    const found = [];
+    for (const part of selector.split(',')) {
+      const trimmed = part.trim();
+      const scoped = trimmed.startsWith(':scope >');
+      const compound = parseCompound(scoped ? trimmed.slice(8).trim() : trimmed);
+      const pool = scoped ? this.children : descendantsOf(this);
+      for (const node of pool) {
+        if (nodeMatches(node, compound) && !found.includes(node)) found.push(node);
+      }
+    }
+    return found;
   }
 }
 
@@ -1446,6 +1489,132 @@ for (const key of ['quickReplies.insert']) {
   assert.ok(update.DICT.zh[key] !== undefined, `zh dictionary has ${key}`);
   assert.ok(update.DICT.en[key] !== undefined, `en dictionary has ${key}`);
 }
+// Text mode: the same options written as a fenced block in the reply.
+{
+  const { parseQuickReplyTextOptions, isQuickReplyTextBlock, parseQuickReplyTextLine } = update;
+  assert.equal(typeof parseQuickReplyTextOptions, 'function', 'text mode parses options out of a rendered block');
+  assert.deepEqual(parseQuickReplyTextOptions('@quick-replies\n继续 :: 好的\n再来 => 换一个'), [
+    { label: '继续', message: '好的' },
+    { label: '再来', message: '换一个' },
+  ]);
+  assert.equal(isQuickReplyTextBlock('@quick-replies\nA :: b'), true, 'the marker line identifies the block');
+  assert.equal(isQuickReplyTextBlock('A :: b\nC :: d'), true, 'a pure option list is recognised too');
+  assert.equal(isQuickReplyTextBlock('A :: b'), false, 'a lone line is not a list');
+  assert.equal(isQuickReplyTextBlock('const a = 1;'), false);
+  assert.equal(parseQuickReplyTextLine('@quick-replies'), null);
+  assert.equal(parseQuickReplyTextLine('no separator here'), null);
+  assert.equal(parseQuickReplyTextLine(' :: orphan'), null);
+  // The rendered block is hidden and marked so the locate loop can tell it apart.
+  assert.ok(/data-powerup-quick-replies-source/u.test(source), 'the parsed block is marked');
+  assert.ok(/block\.style\.display = 'none'/u.test(source), 'the parsed block is hidden from the reply');
+  for (const key of ['page.quickRepliesMode', 'page.quickRepliesModeTool', 'page.quickRepliesModeText',
+    'page.quickRepliesModeToolHint', 'page.quickRepliesModeTextHint']) {
+    assert.ok(update.DICT.zh[key] !== undefined, `zh dictionary has ${key}`);
+    assert.ok(update.DICT.en[key] !== undefined, `en dictionary has ${key}`);
+  }
+  assert.ok(update.CSS.includes('.dsh-powerup-segment-option'), 'the mode selector has its own segmented style');
+  // The card exposes the sub-mode inside its "More" fold, like the other
+  // multi-option cards; the switch itself stays on the card head.
+  assert.ok(/featureCard\('quickReplies'[\s\S]{0,600}segmentedRow\(\s*'quickRepliesMode'/u.test(source),
+    'the quick-replies card carries the trigger-mode selector');
+  assert.ok(/const segmentedRow = \(key, value, label, hint, options\)/u.test(source),
+    'segmented rows share one helper');
+  assert.ok(/role: 'group'/u.test(source) && /'aria-pressed'/u.test(source), 'the segmented control is accessible');
+
+  // Opening the fold renders the selector with the stored mode pressed.
+  resetHooks();
+  const pageTree = moduleExports.__test.PowerUpPage({ ctx });
+  const findCard = (tree) => {
+    const stack = [tree];
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (node?.props?.key === 'quickReplies') return node;
+      for (const child of node?.props?.children ?? []) {
+        if (child && typeof child === 'object') stack.push(child);
+      }
+    }
+    return null;
+  };
+  const quickSection = findCard(pageTree);
+  assert.ok(quickSection !== null, 'the quick-replies card is rendered');
+  const findNode = (tree, test) => {
+    const stack = [tree];
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (node !== null && typeof node === 'object' && test(node)) return node;
+      for (const child of node?.props?.children ?? []) {
+        if (child && typeof child === 'object') stack.push(child);
+      }
+    }
+    return null;
+  };
+  const moreButton = findNode(quickSection,
+    (node) => node.props?.className?.includes?.('dsh-powerup-more-link') === true);
+  assert.ok(moreButton !== null, 'the quick-replies card offers the More fold');
+  moreButton.props.onClick();
+  beginRender();
+  const expandedPage = moduleExports.__test.PowerUpPage({ ctx });
+  const expandedSection = findCard(expandedPage);
+  const expandedJson = JSON.stringify(expandedSection);
+  assert.ok(expandedJson.includes('dsh-powerup-segment-option'), 'opening the fold shows the trigger-mode selector');
+  assert.ok(expandedJson.includes('工具触发') && expandedJson.includes('文本解析'),
+    'both trigger modes are offered');
+  assert.ok(expandedJson.includes('"aria-pressed":"true"'), 'the stored mode is the pressed one');
+
+  // Locating the block in the live reply tree: the last assistant row that
+  // still has no user message after it wins, and the raw block is hidden.
+  const makeBlock = (text) => {
+    const wrapper = new FakeNode('div', 'md-code-block');
+    const content = new FakeNode('div', 'md-code-block-content');
+    content.setAttribute('data-code-block-content', '');
+    content.textContent = text;
+    wrapper.appendChild(content);
+    return wrapper;
+  };
+  const session = new FakeNode('div', 'chat');
+  session.setAttribute('data-conversation-session', 's-1');
+  const userRow = new FakeNode('div', 'row');
+  userRow.setAttribute('data-chat-flow-kind', 'user');
+  const assistantRow = new FakeNode('div', 'row');
+  assistantRow.setAttribute('data-chat-flow-kind', 'assistant-step');
+  assistantRow.setAttribute('data-chat-group-part', 'response');
+  assistantRow.setAttribute('data-chat-flow-key', 'flow-7');
+  const block = makeBlock('@quick-replies\n继续 :: 好的\n再来 :: 换一个');
+  assistantRow.appendChild(block);
+  session.appendChild(userRow);
+  session.appendChild(assistantRow);
+  const originalQuerySelectorAll = document.querySelectorAll;
+  document.querySelectorAll = (selector) => session.querySelectorAll(selector);
+  const found = update.findQuickReplyTextBlock('s-1');
+  assert.ok(found !== null, 'the sentinel block is found in the last assistant row');
+  assert.equal(found.flowKey, 'flow-7');
+  assert.deepEqual(found.options, [
+    { label: '继续', message: '好的' },
+    { label: '再来', message: '换一个' },
+  ]);
+  // A user message after the reply retires the options, exactly like tool mode.
+  const laterUser = new FakeNode('div', 'row');
+  laterUser.setAttribute('data-chat-flow-kind', 'user');
+  session.appendChild(laterUser);
+  assert.equal(update.findQuickReplyTextBlock('s-1'), null, 'a later user message retires the options');
+  assert.equal(block.style.display, 'none', 'a retired block is still hidden from the transcript');
+  laterUser.remove?.();
+  session.children.splice(session.children.indexOf(laterUser), 1);
+  // Another session's rows are ignored.
+  assert.equal(update.findQuickReplyTextBlock('s-2'), null, 'only the active session is scanned');
+  // An ordinary code block never matches.
+  const plain = makeBlock('const a = 1;\nconst b = 2;');
+  const plainRow = new FakeNode('div', 'row');
+  plainRow.setAttribute('data-chat-flow-kind', 'assistant-step');
+  plainRow.setAttribute('data-chat-group-part', 'response');
+  plainRow.appendChild(plain);
+  const plainSession = new FakeNode('div', 'chat');
+  plainSession.setAttribute('data-conversation-session', 's-3');
+  plainSession.appendChild(plainRow);
+  document.querySelectorAll = (selector) => plainSession.querySelectorAll(selector);
+  assert.equal(update.findQuickReplyTextBlock('s-3'), null, 'ordinary code blocks are left alone');
+  document.querySelectorAll = originalQuerySelectorAll;
+}
 assert.ok(/function createComposerTakeover\(/u.test(source), 'direct-ask snapshots and restores the composer on takeover');
 {
   // Direct ask borrows the real composer: opening stashes the session's own
@@ -1578,7 +1747,7 @@ assert.ok(/'dsh-powerup-prompt-new dsh-powerup-req-create'[\s\S]{0,200}'progress
 const ALL_ON_SETTINGS = {
   contextMenu: true, launcher: true, launcherContextMenu: false, launcherMenuInstall: false, sessionSwitch: true, jobStop: true,
   update: true, locateSession: true, scrollToTop: true, themeToggle: true, themeToggleSystem: false, contentRendering: true, dualSend: false, workspacePrompts: true,
-  taskProgress: true, taskProgressCooldown: 5, quickReplies: true, directAsk: true, directAskAutoTitle: false, oneClickEnable: true, oneClickRestart: true,
+  taskProgress: true, taskProgressCooldown: 5, quickReplies: true, quickRepliesMode: 'tool', directAsk: true, directAskAutoTitle: false, oneClickEnable: true, oneClickRestart: true,
 };
 const savedGetItem = globalThis.localStorage.getItem;
 globalThis.localStorage.getItem = () => null;
@@ -1588,12 +1757,12 @@ assert.deepEqual(update.readSettings(), { ...ALL_ON_SETTINGS, contextMenu: false
 globalThis.localStorage.getItem = () => JSON.stringify({
   contextMenu: false, launcher: false, sessionSwitch: false, jobStop: false,
   update: false, locateSession: false, scrollToTop: false, themeToggle: false, contentRendering: false, dualSend: true, workspacePrompts: false,
-  taskProgress: false, quickReplies: false, directAsk: false, directAskAutoTitle: true, oneClickEnable: false, oneClickRestart: false,
+  taskProgress: false, quickReplies: false, quickRepliesMode: 'text', directAsk: false, directAskAutoTitle: true, oneClickEnable: false, oneClickRestart: false,
 });
 assert.deepEqual(update.readSettings(), {
   contextMenu: false, launcher: false, launcherContextMenu: false, launcherMenuInstall: false, sessionSwitch: false, jobStop: false,
   update: false, locateSession: false, scrollToTop: false, themeToggle: false, themeToggleSystem: false, contentRendering: false, dualSend: true, workspacePrompts: false,
-  taskProgress: false, taskProgressCooldown: 5, quickReplies: false, directAsk: false, directAskAutoTitle: true, oneClickEnable: false, oneClickRestart: false,
+  taskProgress: false, taskProgressCooldown: 5, quickReplies: false, quickRepliesMode: 'text', directAsk: false, directAskAutoTitle: true, oneClickEnable: false, oneClickRestart: false,
 });
 globalThis.localStorage.getItem = savedGetItem;
 
@@ -1620,6 +1789,19 @@ globalThis.localStorage.getItem = savedGetItem;
   await new Promise((r) => setImmediate(r));
   assert.equal(posted.length, 2);
   assert.deepEqual(JSON.parse(posted[1].init.body), { action: 'set-enabled', enabled: true });
+  // The mode selector mirrors itself the same way, so the Host can swap the
+  // tool registration for the text-format prompt section.
+  update.setSettings({ quickRepliesMode: 'text' });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(posted.length, 3, 'one sync POST on mode change');
+  assert.deepEqual(JSON.parse(posted[2].init.body), { action: 'set-mode', mode: 'text' });
+  update.setSettings({ quickRepliesMode: 'text' });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(posted.length, 3, 'unchanged mode does not re-post');
+  update.setSettings({ quickRepliesMode: 'tool' });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(posted.length, 4);
+  assert.deepEqual(JSON.parse(posted[3].init.body), { action: 'set-mode', mode: 'tool' });
   globalThis.fetch = savedFetch;
 }
 
@@ -2264,12 +2446,13 @@ await host.__test.handle({
   socket: { remoteAddress: '127.0.0.1' },
 }, enabledGet);
 assert.equal(JSON.parse(enabledGet.body).enabled, host.__test.getQuickRepliesEnabled());
+assert.equal(JSON.parse(enabledGet.body).mode, host.__test.getQuickRepliesMode());
 const enabledOff = fakeResponse();
 await host.__test.handle(
   fakeJsonRequest('/dsh-powerup/api/quick-replies', { action: 'set-enabled', enabled: false }),
   enabledOff,
 );
-assert.deepEqual(JSON.parse(enabledOff.body), { ok: true, enabled: false });
+assert.deepEqual(JSON.parse(enabledOff.body), { ok: true, enabled: false, mode: host.__test.getQuickRepliesMode() });
 assert.equal(host.__test.getQuickRepliesEnabled(), false);
 const enabledBack = fakeResponse();
 await host.__test.handle(
@@ -2277,6 +2460,22 @@ await host.__test.handle(
   enabledBack,
 );
 assert.equal(JSON.parse(enabledBack.body).enabled, true);
+// The mode route swaps which prompt section the Host registers: tool mode
+// registers the tool + tool prompt, text mode the fenced-block prompt.
+const modeText = fakeResponse();
+await host.__test.handle(
+  fakeJsonRequest('/dsh-powerup/api/quick-replies', { action: 'set-mode', mode: 'text' }),
+  modeText,
+);
+assert.deepEqual(JSON.parse(modeText.body), { ok: true, enabled: true, mode: 'text' });
+assert.equal(host.__test.getQuickRepliesMode(), 'text');
+const modeTool = fakeResponse();
+await host.__test.handle(
+  fakeJsonRequest('/dsh-powerup/api/quick-replies', { action: 'set-mode', mode: 'tool' }),
+  modeTool,
+);
+assert.equal(JSON.parse(modeTool.body).mode, 'tool');
+assert.equal(host.__test.getQuickRepliesMode(), 'tool');
 
 const killCalls = [];
 const killJobs = {

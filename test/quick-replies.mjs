@@ -2,10 +2,17 @@ import assert from 'node:assert/strict';
 
 import {
   QUICK_REPLIES_LIMIT,
+  QUICK_REPLIES_TEXT_FENCE,
+  QUICK_REPLIES_TEXT_MARKER,
   QUICK_REPLIES_TOOL_NAME,
   createQuickRepliesStore,
   createQuickRepliesTool,
+  findQuickReplyTextBlock,
+  hasQuickReplyTextBlock,
+  isQuickReplyTextBlockContent,
   normalizeQuickReplies,
+  parseQuickReplyTextBlock,
+  stripQuickReplyTextBlock,
 } from '../lib/quick-replies.js';
 
 // --- normalization ---------------------------------------------------------
@@ -87,3 +94,67 @@ assert.match(cleared, /cleared/);
 assert.equal(toolStore.read('agent-session').options.length, 0);
 
 console.log('quick-replies: ok');
+
+
+// --- text mode: fenced block parsing --------------------------------------
+assert.equal(QUICK_REPLIES_TEXT_FENCE, 'powerup-replies');
+assert.equal(QUICK_REPLIES_TEXT_MARKER, '@quick-replies');
+
+const blockSource = [
+  'Done — I updated the config.',
+  '',
+  '```powerup-replies',
+  QUICK_REPLIES_TEXT_MARKER,
+  '继续 :: 好的，请继续',
+  '换个方案 :: 请给我另一个方案',
+  '```',
+  '',
+].join('\n');
+assert.equal(hasQuickReplyTextBlock(blockSource), true);
+assert.equal(hasQuickReplyTextBlock('no block here'), false);
+const located = findQuickReplyTextBlock(blockSource);
+assert.equal(located.start, 2);
+assert.equal(located.end, 6);
+assert.deepEqual(parseQuickReplyTextBlock(blockSource), [
+  { label: '继续', message: '好的，请继续' },
+  { label: '换个方案', message: '请给我另一个方案' },
+]);
+// The block is removed from the prose, which keeps the answer itself.
+assert.equal(stripQuickReplyTextBlock(blockSource), 'Done — I updated the config.');
+
+// Without the marker line the option lines alone are enough (still a list).
+const bareBlock = ['```powerup-replies', 'Yes :: go', 'No :: stop', '```'].join('\n');
+assert.deepEqual(parseQuickReplyTextBlock(bareBlock), [
+  { label: 'Yes', message: 'go' },
+  { label: 'No', message: 'stop' },
+]);
+
+// Aliases: full-width separators and `=>`.
+const aliased = ['```powerup-replies', '@quick-replies', '确认：：可以', '取消 => 算了', '```'].join('\n');
+assert.deepEqual(parseQuickReplyTextBlock(aliased), [
+  { label: '确认', message: '可以' },
+  { label: '取消', message: '算了' },
+]);
+
+// Bounds and dedupe reuse the tool-path normalization.
+const many = ['```powerup-replies', '@quick-replies',
+  ...Array.from({ length: QUICK_REPLIES_LIMIT + 3 }, (_, i) => `L${i} :: M${i}`), '```'].join('\n');
+assert.equal(parseQuickReplyTextBlock(many).length, QUICK_REPLIES_LIMIT);
+const duplicated = ['```powerup-replies', '@quick-replies', 'A :: x', 'A :: x', '```'].join('\n');
+assert.equal(parseQuickReplyTextBlock(duplicated).length, 1);
+
+// A streaming, unterminated fence still parses what is there.
+const streaming = ['```powerup-replies', '@quick-replies', '继续 :: 好的'].join('\n');
+assert.deepEqual(parseQuickReplyTextBlock(streaming), [{ label: '继续', message: '好的' }]);
+
+// Other fence languages are ignored entirely.
+assert.equal(hasQuickReplyTextBlock(['```js', 'a :: b', '```'].join('\n')), false);
+assert.deepEqual(parseQuickReplyTextBlock(['```js', 'a :: b', '```'].join('\n')), []);
+
+// --- text mode: rendered-DOM detection ------------------------------------
+// The fence language is gone in the rendered DOM, so detection reads the body.
+assert.equal(isQuickReplyTextBlockContent(`${QUICK_REPLIES_TEXT_MARKER}\n继续 :: 好的`), true);
+assert.equal(isQuickReplyTextBlockContent('Yes :: go\nNo :: stop'), true);
+assert.equal(isQuickReplyTextBlockContent('Yes :: go'), false, 'a lone line is not a list');
+assert.equal(isQuickReplyTextBlockContent('const a = 1;\nconst b = 2;'), false);
+assert.equal(isQuickReplyTextBlockContent(''), false);

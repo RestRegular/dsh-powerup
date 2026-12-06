@@ -286,16 +286,48 @@ const QUICK_REPLIES_PROMPT_SECTION = [
 const QUICK_REPLIES_SECTION_NAME = 'dsh-powerup:quick-replies';
 
 /**
+ * System-prompt guidance for text mode. The Agent writes the options as a
+ * fenced block at the very end of its reply; the Client parses that block out
+ * of the rendered message, hides it, and renders the options as buttons.
+ * Keep the fence language in sync with `QUICK_REPLIES_TEXT_FENCE` in
+ * lib/quick-replies.js.
+ */
+const QUICK_REPLIES_TEXT_PROMPT_SECTION = [
+  '## Quick reply options (dsh-powerup)',
+  'At the end of your turn, if you need to ask the user anything — a confirmation, a choice, a missing detail, or how to proceed — append the quick-reply block described below so the interface shows tappable buttons under your reply instead of leaving a plain open-ended question.',
+  'When your answer leaves a few obvious next steps, append the block as well.',
+  'Format: a fenced code block whose language is `powerup-replies`, containing the marker line `@quick-replies` and then one option per line written as `label :: message`.',
+  'Example:',
+  '```powerup-replies',
+  '@quick-replies',
+  '继续 :: 好的，请继续',
+  '换个方案 :: 请给我另一个方案',
+  '```',
+  '`label` is the short button text (max 80 characters); `message` is the full text sent when the user taps it (max 4000 characters). Offer at most 8 concise, mutually exclusive choices; prefer 2-4.',
+  'The block must be the last thing in your reply and must not be nested in another code block. It is removed from the rendered answer, so do not refer to it or repeat the options in your prose. The options vanish as soon as the user sends any message.',
+].join('\n');
+
+/** Separate section name for text mode; the two modes never coexist. */
+const QUICK_REPLIES_TEXT_SECTION_NAME = 'dsh-powerup:quick-replies-text';
+
+/**
  * In-memory enabled flag plus listeners for the quick-replies feature. The
  * Client settings toggle POSTs changes to the Host route, which calls
  * `setQuickRepliesEnabled` and notifies the registration controller.
  */
 let quickRepliesEnabled = true;
+/**
+ * How the Agent is asked for options:
+ * - `tool` — call `powerup_quick_replies` (default, the original behaviour).
+ * - `text` — append a fenced `powerup-replies` block to the reply.
+ */
+let quickRepliesMode = 'tool';
 const quickRepliesListeners = new Set();
 /** Live registrations owned by the feature; mutated by the apply() controller. */
 const quickRepliesState = {
   toolOff: undefined,
   sectionOff: undefined,
+  textSectionOff: undefined,
   sync: undefined,
   systemPrompt: undefined,
 };
@@ -304,18 +336,43 @@ function getQuickRepliesEnabled() {
   return quickRepliesEnabled;
 }
 
+function getQuickRepliesMode() {
+  return quickRepliesMode;
+}
+
+/** Persist both switches together; the state file is tiny and read at startup. */
+function persistQuickRepliesState() {
+  try {
+    mkdirSync(dirname(storePath(QUICK_REPLIES_ENABLED_FILE)), { recursive: true });
+    writeFileSync(
+      storePath(QUICK_REPLIES_ENABLED_FILE),
+      JSON.stringify({ enabled: quickRepliesEnabled, mode: quickRepliesMode }) + '\n',
+      'utf8',
+    );
+  } catch {
+    /* Persistence is best-effort; the in-memory state still applies. */
+  }
+}
+
 function setQuickRepliesEnabled(value) {
   const next = value !== false;
   if (next === quickRepliesEnabled) return quickRepliesEnabled;
   quickRepliesEnabled = next;
-  try {
-    mkdirSync(dirname(storePath(QUICK_REPLIES_ENABLED_FILE)), { recursive: true });
-    writeFileSync(storePath(QUICK_REPLIES_ENABLED_FILE), JSON.stringify({ enabled: next }) + '\n', 'utf8');
-  } catch {
-    /* Persistence is best-effort; the in-memory flag still applies. */
-  }
+  persistQuickRepliesState();
   for (const listener of [...quickRepliesListeners]) {
     try { listener(next); } catch { /* one listener must not break the rest */ }
+  }
+  return next;
+}
+
+/** Switch between tool mode and text mode; listeners re-register on change. */
+function setQuickRepliesMode(value) {
+  const next = value === 'text' ? 'text' : 'tool';
+  if (next === quickRepliesMode) return quickRepliesMode;
+  quickRepliesMode = next;
+  persistQuickRepliesState();
+  for (const listener of [...quickRepliesListeners]) {
+    try { listener(quickRepliesEnabled); } catch { /* one listener must not break the rest */ }
   }
   return next;
 }
@@ -331,6 +388,9 @@ function loadQuickRepliesEnabled() {
     const parsed = JSON.parse(readFileSync(storePath(QUICK_REPLIES_ENABLED_FILE), 'utf8'));
     if (parsed !== null && typeof parsed === 'object' && parsed.enabled !== undefined) {
       quickRepliesEnabled = parsed.enabled !== false;
+    }
+    if (parsed !== null && typeof parsed === 'object' && parsed.mode === 'text') {
+      quickRepliesMode = 'text';
     }
   } catch {
     /* Missing or corrupt file: keep the default (on). */
@@ -609,14 +669,19 @@ async function handle(req, res, ctx) {
       dirname,
     });
     if (req.method === 'GET') {
-      // A GET without sessionId reports the feature switch, so the Client can
+      // A GET without sessionId reports the feature switches, so the Client can
       // sync the Host even before any options are published.
       const rawSession = url.searchParams.get('sessionId');
       if (rawSession === null) {
-        sendJson(res, { ok: true, enabled: getQuickRepliesEnabled() });
+        sendJson(res, { ok: true, enabled: getQuickRepliesEnabled(), mode: getQuickRepliesMode() });
         return;
       }
-      sendJson(res, { ok: true, enabled: getQuickRepliesEnabled(), ...store.read(rawSession.trim()) });
+      sendJson(res, {
+        ok: true,
+        enabled: getQuickRepliesEnabled(),
+        mode: getQuickRepliesMode(),
+        ...store.read(rawSession.trim()),
+      });
       return;
     }
     if (req.method === 'POST') {
@@ -625,7 +690,14 @@ async function handle(req, res, ctx) {
         // The settings toggle sends no sessionId and carries an `enabled` flag.
         if (body?.action === 'set-enabled') {
           const enabled = setQuickRepliesEnabled(body.enabled !== false);
-          sendJson(res, { ok: true, enabled });
+          sendJson(res, { ok: true, enabled, mode: getQuickRepliesMode() });
+          return;
+        }
+        // The mode selector sends no sessionId either; it swaps which prompt
+        // section the Host registers (tool call vs. fenced text block).
+        if (body?.action === 'set-mode') {
+          const mode = setQuickRepliesMode(body.mode);
+          sendJson(res, { ok: true, enabled: getQuickRepliesEnabled(), mode });
           return;
         }
         const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
@@ -1146,9 +1218,15 @@ export function apply(ctx) {
       getStore: () => quickStore,
     });
     // `sync` registers or tears down everything the feature owns. It is driven
-    // by the enabled flag and re-run whenever the Client toggles the switch.
+    // by the enabled flag and the mode, and re-runs whenever the Client changes
+    // either of them. The tool and its prompt section belong to tool mode; text
+    // mode swaps in a prompt section that documents the fenced block instead.
     const sync = () => {
-      if (getQuickRepliesEnabled()) {
+      const enabled = getQuickRepliesEnabled();
+      const mode = getQuickRepliesMode();
+      const wantTool = enabled && mode === 'tool';
+      const wantText = enabled && mode === 'text';
+      if (wantTool) {
         if (quickRepliesState.toolOff === undefined) {
           quickRepliesState.toolOff = tools.register(makeTool());
         }
@@ -1170,6 +1248,19 @@ export function apply(ctx) {
           quickRepliesState.sectionOff = undefined;
         }
       }
+      if (wantText) {
+        if (quickRepliesState.textSectionOff === undefined && quickRepliesState.systemPrompt !== undefined) {
+          quickRepliesState.textSectionOff = quickRepliesState.systemPrompt.section({
+            name: QUICK_REPLIES_TEXT_SECTION_NAME,
+            order: 5001,
+            text: QUICK_REPLIES_TEXT_PROMPT_SECTION,
+            interpolate: false,
+          });
+        }
+      } else if (typeof quickRepliesState.textSectionOff === 'function') {
+        quickRepliesState.textSectionOff();
+        quickRepliesState.textSectionOff = undefined;
+      }
     };
     const off = subscribeQuickRepliesEnabled(() => sync());
     scope.effect(() => {
@@ -1182,8 +1273,10 @@ export function apply(ctx) {
         off();
         if (typeof quickRepliesState.toolOff === 'function') quickRepliesState.toolOff();
         if (typeof quickRepliesState.sectionOff === 'function') quickRepliesState.sectionOff();
+        if (typeof quickRepliesState.textSectionOff === 'function') quickRepliesState.textSectionOff();
         quickRepliesState.toolOff = undefined;
         quickRepliesState.sectionOff = undefined;
+        quickRepliesState.textSectionOff = undefined;
         quickRepliesState.sync = undefined;
         quickRepliesState.systemPrompt = undefined;
       };
@@ -1356,12 +1449,16 @@ export const __test = {
   QUICK_REPLIES_FILE,
   QUICK_REPLIES_ENABLED_FILE,
   QUICK_REPLIES_PROMPT_SECTION,
+  QUICK_REPLIES_TEXT_PROMPT_SECTION,
   QUICK_REPLIES_SECTION_NAME,
+  QUICK_REPLIES_TEXT_SECTION_NAME,
   createProgressManager,
   createQuickRepliesStore,
   createQuickRepliesTool,
   getQuickRepliesEnabled,
+  getQuickRepliesMode,
   setQuickRepliesEnabled,
+  setQuickRepliesMode,
   subscribeQuickRepliesEnabled,
   quickRepliesState,
   cleanResumePrompt,

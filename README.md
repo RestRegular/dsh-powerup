@@ -113,8 +113,13 @@ can open a step in a session it never had to locate on disk.
 
 ### Quick replies
 
-The Agent can call the **`powerup_quick_replies`** tool to publish a short list
-of tappable options for the current session:
+Options can be published in either of two ways, chosen by the **触发方式**
+(trigger) sub-option on the feature card. The rest of the behaviour — where the
+buttons appear, what a tap does, when they clear — is identical in both modes.
+
+**工具触发 (tool call, the default).** The Agent calls the
+**`powerup_quick_replies`** tool to publish a short list of tappable options for
+the current session:
 
 ```json
 { "options": [
@@ -127,6 +132,24 @@ Each entry has a `label` (the short button text) and a `message` (the full text
 sent when it is tapped). A short instruction for this tool is injected into the
 system prompt, so the Agent knows when and how to offer options without extra
 setup.
+
+**文本解析 (text parsing).** The Agent writes the same options as a fenced block
+at the end of its reply instead of calling a tool:
+
+````text
+```powerup-replies
+@quick-replies
+继续 :: 请继续完成剩下的步骤
+换个方案 :: 换一个方案试试
+```
+````
+
+The plugin parses the block out of the rendered reply, hides it so the raw
+format never shows in the transcript, and renders the options as the same
+buttons. `::` also accepts `：：` and `=>` as the separator. This mode suits
+models or setups where tool calls are unavailable or where the Agent should
+answer in one shot; it needs no tool registration, only an injected instruction
+describing the format.
 
 - **Where they appear.** Up to 8 options render as stacked buttons directly
   above the copy / like / dislike / branch actions of the **last assistant
@@ -151,6 +174,10 @@ setup.
   both halves: turning it off removes the tool from the Agent and withdraws the
   injected system-prompt section; turning it back on restores both. The switch
   is kept in sync between the browser and the Host and persists across restarts.
+- **Mode.** The **触发方式** selector under the card's More fold switches between
+  the two modes. They are mutually exclusive at the Host: tool mode registers the
+  tool plus its prompt section, text mode registers only the text-format prompt
+  section. The choice persists across restarts.
 
 ### Sidebar launcher
 
@@ -583,6 +610,26 @@ picker uses) and falls back to `setDraft` with the current `useInput` draft when
 the host exposes no insertion face. It persists the draft and focuses the
 composer, shows the shared "inserted" toast, and deliberately skips both
 `session.prompt` and the version-guarded clear so the options remain.
+
+Text mode swaps both halves. The Host registers only the format instruction
+(`dsh-powerup:quick-replies-text`) and drops the tool registration, so the two
+modes never coexist; the mode lives in the same state file as the enabled flag.
+The Client then stops polling the Host store and instead scans the transcript on
+a 400 ms timer: it walks `[data-chat-flow-kind="assistant-step"]` rows of the
+active session, reads the text of each `.md-code-block` body
+(`[data-code-block-content]` — the rendered banner replaces an unknown fence
+language with a generic label, so the language is not recoverable from the DOM),
+and treats a block as the sentinel when it carries the `@quick-replies` marker
+line or when every non-empty line parses as `label :: message`. A single
+option-looking line is never enough, so ordinary code samples are left alone.
+
+Every recognised block is hidden (both the block and the host's `fenceSeat`
+wrapper), including older replies that already retired, so the raw fence never
+surfaces when scrolling back. Only the newest reply without a user message after
+it publishes options; the flow key of a dismissed block is remembered so a slow
+re-render cannot resurrect buttons the user already answered. Blocks still
+streaming are skipped until the reply settles, which avoids hiding a half-written
+fence.
 
 Disabling the feature is a real teardown, not just visual hiding: the Client
 POSTs the switch to the Host, whose controller unregisters the tool and disposes

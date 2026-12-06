@@ -16,7 +16,10 @@
         { label: 'dsh-powerup: locale', run: bindLocale },
         { label: 'dsh-powerup: styles', run: installStyles },
         // Align the Host tool/prompt registration with this browser's switch on load.
-        { label: 'dsh-powerup: quick replies sync', run: () => syncQuickRepliesEnabled(settingsValue.quickReplies) },
+        { label: 'dsh-powerup: quick replies sync', run: () => {
+          syncQuickRepliesEnabled(settingsValue.quickReplies);
+          syncQuickRepliesMode(settingsValue.quickRepliesMode);
+        } },
         { label: 'dsh-powerup: launcher', run: installLauncher },
         { label: 'dsh-powerup: session switcher', run: installSessionSwitcher },
         { label: 'dsh-powerup: locate session', run: installLocateSession },

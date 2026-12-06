@@ -189,6 +189,11 @@
           'page.quickRepliesTitle': '快捷回复选项',
           'page.quickRepliesDesc': '允许 Agent 在回复后提供一组带文本的按钮选项。点击选项会立即把对应文本作为新消息发送，用户发出任意新消息（包括点击选项）后，这些选项会自动移除。每个选项右侧还有一个「填入输入框」按钮：只把文本写进输入框、不发送，便于先修改再发出，此时选项会保留。',
           'page.quickRepliesHow': 'Agent 通过 powerup_quick_replies 工具发布选项；选项竖向排列在最后一条助手消息的复制/点赞按钮上方。点选项本体直接发送，点右侧小按钮只填入输入框，可继续编辑后自行发送。',
+          'page.quickRepliesMode': '触发方式',
+          'page.quickRepliesModeTool': '工具触发',
+          'page.quickRepliesModeText': '文本解析',
+          'page.quickRepliesModeToolHint': 'Agent 调用 powerup_quick_replies 工具发布选项（当前模式）。',
+          'page.quickRepliesModeTextHint': 'Agent 在回复末尾写入一段 powerup-replies 代码块，插件解析出来并隐藏原文，只显示选项按钮。',
           'quickReplies.title': '快捷回复',
           'quickReplies.hint': '选择一个选项快速发送',
           'quickReplies.insert': '填入输入框（不发送）',
@@ -877,6 +882,11 @@
           'page.quickRepliesTitle': 'Quick reply options',
           'page.quickRepliesDesc': 'Let the Agent offer a short list of text buttons after its reply. Tapping one sends its text as a new message immediately; the options are removed automatically once the user sends any message (including tapping an option). Each option also has an insert button that only writes its text into the composer — nothing is sent, so the options stay until you send something.',
           'page.quickRepliesHow': 'The Agent publishes options through the powerup_quick_replies tool; they stack vertically above the copy/like buttons of the last assistant message. Tap the option itself to send it, or the small button beside it to fill the composer and edit first.',
+          'page.quickRepliesMode': 'Trigger',
+          'page.quickRepliesModeTool': 'Tool call',
+          'page.quickRepliesModeText': 'Text parsing',
+          'page.quickRepliesModeToolHint': 'The Agent calls the powerup_quick_replies tool to publish options (the original behaviour).',
+          'page.quickRepliesModeTextHint': 'The Agent appends a powerup-replies code block to its reply; the plugin parses it out, hides the raw text and shows the buttons.',
           'quickReplies.title': 'Quick replies',
           'quickReplies.hint': 'Pick an option to send it right away',
           'quickReplies.insert': 'Insert into the composer (does not send)',
@@ -1063,6 +1073,7 @@
         taskProgress: true,
         taskProgressCooldown: 5,
         quickReplies: true,
+        quickRepliesMode: 'tool',
         directAsk: true,
         directAskAutoTitle: false,
         oneClickEnable: true,
@@ -1098,6 +1109,8 @@
                 return Number.isFinite(value) && value >= 0 ? Math.min(300, Math.max(0, Math.floor(value))) : DEFAULT_SETTINGS.taskProgressCooldown;
               })(),
               quickReplies: parsed.quickReplies !== false,
+              // 'tool' = the Agent calls the tool; 'text' = it appends a fenced block.
+              quickRepliesMode: parsed.quickRepliesMode === 'text' ? 'text' : 'tool',
               directAsk: parsed.directAsk !== false,
               directAskAutoTitle: parsed.directAskAutoTitle === true,
               oneClickEnable: parsed.oneClickEnable !== false,
@@ -1133,6 +1146,9 @@
         if (Object.prototype.hasOwnProperty.call(patch, 'quickReplies')) {
           syncQuickRepliesEnabled(settingsValue.quickReplies);
         }
+        if (Object.prototype.hasOwnProperty.call(patch, 'quickRepliesMode')) {
+          syncQuickRepliesMode(settingsValue.quickRepliesMode);
+        }
         for (const listener of [...settingsListeners]) {
           try {
             listener();
@@ -1152,7 +1168,6 @@
         useEffect(() => subscribeSettings(() => setValue(getSettings())), []);
         return value;
       }
-
       // ------------------------------------------------------------------
       // Workspace prompts store. All workspaces' prompts live in ONE central
       // file (~/.dsh/dsh-powerup/prompts.json) through a Host route; each
@@ -4480,6 +4495,11 @@ nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid]:hover [cl
 .dsh-powerup-setting-label{color:var(--dsw-alias-label-primary);font-size:12.5px;line-height:18px}
 .dsh-powerup-setting-hint{color:var(--dsw-alias-label-tertiary);font-size:10.5px;line-height:15px}
 .dsh-powerup-setting .dsh-powerup-switch{margin-left:auto}
+.dsh-powerup-segment{flex:none;display:inline-flex;align-items:center;gap:2px;margin-left:auto;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-3)}
+.dsh-powerup-segment-option{padding:3px 9px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;line-height:17px;cursor:pointer;white-space:nowrap}
+.dsh-powerup-segment-option:hover{color:var(--dsw-alias-label-primary)}
+.dsh-powerup-segment-option:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+.dsh-powerup-segment-option.on{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 1px 2px rgba(15,23,42,.14)}
 .dsh-powerup-number-input{flex:none;width:64px;height:28px;margin-left:auto;padding:0 8px;border:.5px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;text-align:center}
 .dsh-powerup-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0;padding:0;list-style:none}
 .dsh-powerup-action{display:flex;align-items:flex-start;gap:8px;min-width:0;padding:7px 8px;border-radius:8px}
@@ -10882,6 +10902,8 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       const quickRepliesCache = new Map();
       /** Last flag pushed to the Host, so we only POST on a real change. */
       let hostQuickRepliesEnabled = null;
+      /** Last mode pushed to the Host, same reason. */
+      let hostQuickRepliesMode = null;
 
       /** Mirror the settings toggle to the Host so it can add/remove the tool and prompt section. */
       function syncQuickRepliesEnabled(enabled) {
@@ -10894,6 +10916,24 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           body: JSON.stringify({ action: 'set-enabled', enabled: value }),
         }).catch(() => {
           hostQuickRepliesEnabled = null; // allow a retry after a transient failure
+        });
+      }
+
+      /**
+       * Mirror the mode selector to the Host. In `tool` mode the Host registers
+       * the `powerup_quick_replies` tool; in `text` mode it registers the prompt
+       * section that documents the fenced block instead.
+       */
+      function syncQuickRepliesMode(mode) {
+        const value = mode === 'text' ? 'text' : 'tool';
+        if (hostQuickRepliesMode === value) return;
+        hostQuickRepliesMode = value;
+        void fetch(QUICK_REPLIES_API, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'set-mode', mode: value }),
+        }).catch(() => {
+          hostQuickRepliesMode = null; // allow a retry after a transient failure
         });
       }
 
@@ -10936,6 +10976,9 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
        */
       function QuickReplies({ sessionId, inputActions, useInput, ctx, t: translate }) {
         const settings = useSettings();
+        // 'tool' = the Agent calls the Host tool; 'text' = it appends a fenced
+        // `powerup-replies` block that we parse out of the rendered reply.
+        const mode = settings.quickRepliesMode === 'text' ? 'text' : 'tool';
         const ownerId = quickOwnerId(sessionId);
         const ownerRef = useRef(ownerId);
         ownerRef.current = ownerId;
@@ -10952,6 +10995,9 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         }));
         const stateRef = useRef(state);
         stateRef.current = state;
+        // Read by callbacks that must not be re-created when the mode changes.
+        const modeRef = useRef(mode);
+        modeRef.current = mode;
 
         const applyState = useCallback((next) => {
           const value = {
@@ -10963,9 +11009,10 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           setState(value);
         }, []);
 
-        // Poll the Host store while a session is active.
+        // Poll the Host store while a session is active (tool mode only; text
+        // mode reads the options straight out of the rendered reply).
         useEffect(() => {
-          if (!settings.quickReplies || ownerId === '') {
+          if (!settings.quickReplies || ownerId === '' || mode !== 'tool') {
             applyState({ options: [], version: '' });
             return undefined;
           }
@@ -10987,7 +11034,43 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           void refresh();
           const timer = window.setInterval(refresh, 700);
           return () => { alive = false; window.clearInterval(timer); };
-        }, [settings.quickReplies, ownerId, applyState]);
+        }, [settings.quickReplies, mode, ownerId, applyState]);
+
+        // Text mode: watch the rendered reply for the sentinel block, hide the
+        // raw block, and publish its options. The block belongs to the last
+        // assistant reply, so a user message retires it (checked in the finder).
+        // A block the user already answered (or dismissed) is remembered by its
+        // flow key, so a slow re-render cannot resurrect the options.
+        const dismissedRef = useRef('');
+        useEffect(() => {
+          if (!settings.quickReplies || mode !== 'text' || ownerId === '') {
+            if (mode === 'text') applyState({ options: [], version: '' });
+            return undefined;
+          }
+          let alive = true;
+          const scan = () => {
+            if (!alive) return;
+            const found = findQuickReplyTextBlock(ownerRef.current);
+            if (found === null) {
+              if (stateRef.current.options.length > 0) applyState({ options: [], version: '' });
+              return;
+            }
+            hideQuickReplyTextBlock(found.block);
+            if (found.flowKey !== '' && found.flowKey === dismissedRef.current) {
+              if (stateRef.current.options.length > 0) applyState({ options: [], version: '' });
+              return;
+            }
+            const current = stateRef.current.options;
+            const same = current.length === found.options.length
+              && found.options.every((option, index) => option.label === current[index]?.label
+                && option.message === current[index]?.message);
+            if (same) return;
+            applyState({ options: found.options, version: found.flowKey });
+          };
+          scan();
+          const timer = window.setInterval(scan, 400);
+          return () => { alive = false; window.clearInterval(timer); };
+        }, [settings.quickReplies, mode, ownerId, applyState]);
 
         // Mount a small container inside the last assistant turn-tail, just
         // above its IconActions row (copy / like / branch). The tail is
@@ -11023,6 +11106,14 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           const version = stateRef.current.version;
           if (id === '') return;
           applyState({ options: [], version: '' });
+          // Text mode keeps no Host record: the options live in the reply DOM,
+          // and the block stays hidden because a user message retires them.
+          // Remember the dismissed block so the scan cannot re-add it before
+          // the user's own row has rendered.
+          if (modeRef.current === 'text') {
+            dismissedRef.current = version;
+            return;
+          }
           void quickRepliesRequest(id, 'clear', { action: 'clear', version }).catch(() => {});
         }, [applyState]);
 
@@ -11154,6 +11245,148 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
        * Conversation View tab for per-workspace Power-Up settings. Registered
        * after Trajectory so it appears last in the header tab row.
        */
+      // ------------------------------------------------------------------
+      // Quick replies, text mode.
+      //
+      // Instead of calling a tool, the Agent appends a fenced code block to its
+      // reply:
+      //
+      //   ```powerup-replies
+      //   @quick-replies
+      //   继续 :: 好的，请继续
+      //   ```
+      //
+      // The plugin parses the block out of the rendered message, hides the raw
+      // block, and renders the options as the same pill buttons the tool mode
+      // produces. The rendered DOM no longer carries the fence language (the
+      // banner shows a generic "code" label), so detection works from the block
+      // body: the marker line, or every non-empty line being an option line.
+      // ------------------------------------------------------------------
+      const QUICK_REPLIES_TEXT_FENCE = 'powerup-replies';
+      const QUICK_REPLIES_TEXT_MARKER = '@quick-replies';
+      const QUICK_REPLIES_TEXT_LIMIT = 8;
+      const QUICK_REPLIES_TEXT_LABEL_LIMIT = 80;
+      const QUICK_REPLIES_TEXT_MESSAGE_LIMIT = 4000;
+      const QUICK_REPLIES_TEXT_SEPARATOR = /[ \t]*(?:::|：：|=>)[ \t]*/u;
+
+      /** Parse one `label :: message` line, or null when it is not one. */
+      function parseQuickReplyTextLine(line) {
+        const text = String(line ?? '').trim();
+        if (text === '' || text === QUICK_REPLIES_TEXT_MARKER) return null;
+        const match = QUICK_REPLIES_TEXT_SEPARATOR.exec(text);
+        if (match === null) return null;
+        const label = text.slice(0, match.index).trim().slice(0, QUICK_REPLIES_TEXT_LABEL_LIMIT);
+        const message = text.slice(match.index + match[0].length).trim().slice(0, QUICK_REPLIES_TEXT_MESSAGE_LIMIT);
+        if (label === '' || message === '') return null;
+        return { label, message };
+      }
+
+      /**
+       * Decide whether a rendered code block's text is the quick-reply block.
+       * A lone option-looking line inside an ordinary sample must not match, so
+       * without the marker line we require at least two option lines.
+       */
+      function isQuickReplyTextBlock(content) {
+        const lines = String(content ?? '')
+          .replace(/\r\n?/gu, '\n')
+          .split('\n')
+          .map((line) => line.trim())
+          .filter((line) => line !== '');
+        if (lines.length === 0) return false;
+        if (lines[0] === QUICK_REPLIES_TEXT_MARKER) return true;
+        if (lines.length < 2) return false;
+        return lines.every((line) => parseQuickReplyTextLine(line) !== null);
+      }
+
+      /** Parse the options out of a rendered code block's text. */
+      function parseQuickReplyTextOptions(content) {
+        const options = [];
+        const seen = new Set();
+        for (const line of String(content ?? '').replace(/\r\n?/gu, '\n').split('\n')) {
+          if (options.length >= QUICK_REPLIES_TEXT_LIMIT) break;
+          const option = parseQuickReplyTextLine(line);
+          if (option === null) continue;
+          const key = `${option.label}\u0000${option.message}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          options.push(option);
+        }
+        return options;
+      }
+
+      /**
+       * Find the last quick-reply block rendered inside an assistant reply of
+       * this session. Returns the block element plus its parsed options, or
+       * null when the user has already sent a message after that reply (the
+       * options are retired by any user message, exactly like tool mode).
+       *
+       * Every sentinel block in the session is hidden on the way, including
+       * older replies that already retired, so the raw fence never shows up in
+       * the transcript after the user scrolls back.
+       * @param {string} sessionId
+       */
+      function findQuickReplyTextBlock(sessionId) {
+        if (typeof document === 'undefined' || document === null) return null;
+        const rows = Array.from(document.querySelectorAll('[data-chat-flow-kind="assistant-step"]'));
+        let live = null;
+        for (let index = rows.length - 1; index >= 0; index -= 1) {
+          const row = rows[index];
+          const part = row.getAttribute('data-chat-group-part');
+          if (part !== null && part !== 'response') continue;
+          if (sessionId !== undefined && sessionId !== '') {
+            const body = row.closest('[data-conversation-session]');
+            if (body === null || body.getAttribute('data-conversation-session') !== sessionId) continue;
+          }
+          // Wait for the reply to finish streaming: until then the block is
+          // still being written, so hiding it would flash an empty gap.
+          const streaming = typeof row.querySelector === 'function' && row.querySelector('[data-streaming]') !== null;
+          const blocks = Array.from(row.querySelectorAll('.md-code-block'));
+          for (let cursor = blocks.length - 1; cursor >= 0; cursor -= 1) {
+            const block = blocks[cursor];
+            const content = block.querySelector('[data-code-block-content]');
+            const text = content === null ? '' : content.textContent ?? '';
+            if (!isQuickReplyTextBlock(text)) continue;
+            if (streaming) continue;
+            hideQuickReplyTextBlock(block);
+            if (live !== null) continue;
+            const options = parseQuickReplyTextOptions(text);
+            if (options.length === 0) continue;
+            if (hasUserRowAfter(sessionId, row)) continue;
+            live = { block, options, flowKey: row.getAttribute('data-chat-flow-key') ?? '' };
+          }
+        }
+        return live;
+      }
+
+      /** Whether the user already replied after `row` (options are retired then). */
+      function hasUserRowAfter(sessionId, row) {
+        const rows = Array.from(document.querySelectorAll('[data-chat-flow-kind="user"]'));
+        for (const candidate of rows) {
+          if (sessionId !== undefined && sessionId !== '') {
+            const body = candidate.closest('[data-conversation-session]');
+            if (body === null || body.getAttribute('data-conversation-session') !== sessionId) continue;
+          }
+          // Node.DOCUMENT_POSITION_FOLLOWING === 4
+          if ((row.compareDocumentPosition(candidate) & 4) !== 0) return true;
+        }
+        return false;
+      }
+
+      /**
+       * Hide the raw block from the rendered reply. React may restore the
+       * element on a re-render, so this is re-applied by the locate loop.
+       * The host wraps a fenced block in a `fenceSeat` spacer, which would
+       * otherwise leave a gap behind, so that wrapper is hidden too.
+       * @param {Element} block
+       */
+      function hideQuickReplyTextBlock(block) {
+        if (block === null || block === undefined) return;
+        if (block.style.display === 'none') return;
+        block.setAttribute('data-powerup-quick-replies-source', '');
+        block.style.display = 'none';
+        const seat = typeof block.closest === 'function' ? block.closest('[class*="fenceSeat"]') : null;
+        if (seat !== null && seat !== undefined) seat.style.display = 'none';
+      }
       function WorkspaceSettingsView({ ctx, sessionId, useWorkspaces }) {
         const settings = useSettings();
         const rules = useMaskRules();
@@ -11837,6 +12070,29 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           }),
         );
 
+        /**
+         * A sub-row with a small segmented control instead of a switch, for
+         * options with a handful of named modes.
+         * opts: { key, value, label, hint, options: [{ value, label }] }
+         */
+        const segmentedRow = (key, value, label, hint, options) => h('div', { key, className: 'dsh-powerup-setting' },
+          h('div', { className: 'dsh-powerup-setting-copy' },
+            h('span', { className: 'dsh-powerup-setting-label' }, label),
+            h('span', { className: 'dsh-powerup-setting-hint' }, hint),
+          ),
+          h('div', {
+            className: 'dsh-powerup-segment',
+            role: 'group',
+            'aria-label': label,
+          }, options.map((option) => h('button', {
+            key: option.value,
+            type: 'button',
+            className: 'dsh-powerup-segment-option' + (option.value === value ? ' on' : ''),
+            'aria-pressed': option.value === value ? 'true' : 'false',
+            onClick: () => setSettings({ [key]: option.value }),
+          }, option.label))),
+        );
+
         const actionsDetail = h('div', { className: 'dsh-powerup-card-detail' },
           h('h3', { className: 'dsh-powerup-section-title' }, t('page.actions')),
           h('ul', { className: 'dsh-powerup-actions' },
@@ -11918,7 +12174,22 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           featureCard('scrollToTop', ScrollTopIcon, 'page.scrollToTopTitle', 'page.scrollToTopBrief', { howKey: 'page.scrollToTopHow', descKey: 'page.scrollToTopDesc' }),
           featureCard('contentRendering', PowerUpLineIcon, 'page.renderingTitle', 'page.renderingBrief', { howKey: 'page.renderingHow', descKey: 'page.renderingDesc' }),
           featureCard('dualSend', LauncherIcon, 'page.dualSendTitle', 'page.dualSendBrief', { howKey: 'page.dualSendHow', descKey: 'page.dualSendDesc' }),
-          featureCard('quickReplies', TagIcon, 'page.quickRepliesTitle', 'page.quickRepliesBrief', { howKey: 'page.quickRepliesHow', descKey: 'page.quickRepliesDesc' }),
+          featureCard('quickReplies', TagIcon, 'page.quickRepliesTitle', 'page.quickRepliesBrief', {
+            howKey: 'page.quickRepliesHow',
+            descKey: 'page.quickRepliesDesc',
+            detail: h('div', { className: 'dsh-powerup-card-detail' },
+              segmentedRow(
+                'quickRepliesMode',
+                settings.quickRepliesMode === 'text' ? 'text' : 'tool',
+                t('page.quickRepliesMode'),
+                t(settings.quickRepliesMode === 'text' ? 'page.quickRepliesModeTextHint' : 'page.quickRepliesModeToolHint'),
+                [
+                  { value: 'tool', label: t('page.quickRepliesModeTool') },
+                  { value: 'text', label: t('page.quickRepliesModeText') },
+                ],
+              ),
+            ),
+          }),
           featureCard('taskProgress', ProgressIcon, 'page.taskProgressTitle', 'page.taskProgressBrief', {
             howKey: 'page.taskProgressHow',
             descKey: 'page.taskProgressDesc',
@@ -13085,7 +13356,10 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         { label: 'dsh-powerup: locale', run: bindLocale },
         { label: 'dsh-powerup: styles', run: installStyles },
         // Align the Host tool/prompt registration with this browser's switch on load.
-        { label: 'dsh-powerup: quick replies sync', run: () => syncQuickRepliesEnabled(settingsValue.quickReplies) },
+        { label: 'dsh-powerup: quick replies sync', run: () => {
+          syncQuickRepliesEnabled(settingsValue.quickReplies);
+          syncQuickRepliesMode(settingsValue.quickRepliesMode);
+        } },
         { label: 'dsh-powerup: launcher', run: installLauncher },
         { label: 'dsh-powerup: session switcher', run: installSessionSwitcher },
         { label: 'dsh-powerup: locate session', run: installLocateSession },
@@ -13302,7 +13576,12 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           QUICK_REPLIES_CSS,
           QuickReplies,
           quickRepliesRequest,
+          syncQuickRepliesMode,
           quickOwnerId,
+          findQuickReplyTextBlock,
+          isQuickReplyTextBlock,
+          parseQuickReplyTextOptions,
+          parseQuickReplyTextLine,
           findLastTurnTail,
           ProgressControl,
           ProgressItem,

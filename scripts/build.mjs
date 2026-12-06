@@ -93,6 +93,9 @@ const MANIFEST = [
   { file: 'features/dual-send/20-buttons.js', from: 10323, to: 10435 },
   // Quick replies: tappable message options published by the Agent.
   { file: 'features/quick-replies/10-quick-replies.js', from: 10436, to: 10657 },
+  // Quick replies: text mode — parse the fenced block out of the reply.
+  // Added after the one-time split, so it has no line range to carve from.
+  { file: 'features/quick-replies/20-text.js' },
   // Workspace settings view tab + prompt management cards.
   { file: 'features/workspace-settings/20-view.js', from: 10658, to: 11121 },
   // The Power-Up page (feature cards, tabs, detail modal).
@@ -119,6 +122,8 @@ function readOriginalLines() {
 
 function carve(lines) {
   for (const entry of MANIFEST) {
+    // Entries added after the split have no range: they are author-only files.
+    if (typeof entry.from !== 'number' || typeof entry.to !== 'number') continue;
     const slice = lines.slice(entry.from - 1, entry.to);
     const target = path.join(srcDir, entry.file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
