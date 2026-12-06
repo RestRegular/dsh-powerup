@@ -1,4 +1,4 @@
-# Power-Up
+# 能力增强
 
 Small, opt-in upgrades for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
 The upgrades include a **right-click action menu in the Trajectory view**, a
@@ -37,9 +37,9 @@ Right-click empty space in the ledger:
 
 - **Export trajectory JSON** — save the current trajectory snapshot.
 - **Copy session ID**.
-- **Open the Power-Up page** — the sidebar control panel.
+- **Open the 能力增强 page** — the sidebar control panel.
 
-The sidebar **Power-Up** page turns the menu on or off and lists the available
+The sidebar **能力增强** page turns the menu on or off and lists the available
 actions. The setting is stored in the browser. It also holds the defaults for
 **one-click install** (auto-enable and auto-restart), which the plugin installer
 uses.
@@ -60,12 +60,12 @@ list or a session starting/stopping only re-render the rows in place. If the
 host replaces the crumb node the panel re-anchors onto the new one instead of
 closing; if the current session changes, the header disappears, or the panel's
 title is clicked again, it closes. `Esc` and a click anywhere outside also
-close it. It is on by default and can be turned off in the Power-Up page.
+close it. It is on by default and can be turned off in the 能力增强 page.
 
 ### Stop a background job with a reason
 
 The session header's background jobs panel keeps the host's list, live output,
-and stop button. Clicking a running job's stop button opens a themed Power-Up
+and stop button. Clicking a running job's stop button opens a themed 能力增强
 dialog instead of the host's two-press stop. The dialog is portaled to the
 document body, so it renders above the jobs menu (which is itself a body portal)
 and is not clipped by any slot's stacking context; its colors come only from
@@ -170,7 +170,7 @@ describing the format.
 - **Scoped and safe.** Options are keyed by session id, so one conversation's
   buttons never leak into another. A version guard prevents a stale clear from
   erasing a newer set of options.
-- **Toggle.** The **Quick reply options** switch on the Power-Up page controls
+- **Toggle.** The **Quick reply options** switch on the 能力增强 page controls
   both halves: turning it off removes the tool from the Agent and withdraws the
   injected system-prompt section; turning it back on restores both. The switch
   is kept in sync between the browser and the Host and persists across restarts.
@@ -210,7 +210,7 @@ entries other plugins add) become an icon grid instead of a one-per-row list:
 - **The host's "More" entry is a tile too.** It gets the same stacked
   icon/label tile and can be dragged like any other panel, including into a
   folder.
-- **A synthetic "Back to conversation" tile.** Power-Up adds one extra tile of
+- **A synthetic "Back to conversation" tile.** the plugin adds one extra tile of
   its own (chat glyph + label) that calls `layout.selectPanel(null)` to return
   to the Conversation; it highlights when no global panel is selected and can be
   placed anywhere by dragging, including into a folder.
@@ -226,7 +226,7 @@ entries other plugins add) become an icon grid instead of a one-per-row list:
   each session a queued "continue" prompt through `sessionController.prompt`
   (which resumes cold sessions), then removes the delivered records. With resume
   disabled the forced path only stops the work and keeps no records.
-- **A synthetic "Restart DSH" tile.** A second Power-Up tile (a ring with the
+- **A synthetic "Restart DSH" tile.** A second synthetic tile (a ring with the
   arrowhead tangent to the top, i.e. the arrow lines up with the arc) plus
   `重启` / `Restart` opens the same restart confirmation the pending-restart
   bar uses: the tile only calls into that React prompt, so there is one dialog,
@@ -239,7 +239,7 @@ entries other plugins add) become an icon grid instead of a one-per-row list:
   relaunching it. Like the other synthetic tiles it drags anywhere, including
   into a folder.
 - **Folders take every tile.** Host panels, the host's "More" entry and
-  Power-Up's own tiles all merge the same way: drop one onto the middle of
+  the plugin's own tiles all merge the same way: drop one onto the middle of
   another, or onto a folder, and it becomes a member; drag it out of the flyout
   to put it back on the grid. The three synthetic tiles are hidden with the rest
   of the grid in the collapsed rail.
@@ -254,14 +254,14 @@ entries other plugins add) become an icon grid instead of a one-per-row list:
 - **Collapsed sidebar stays native.** When the sidebar collapses to its 56px
   rail there are no labels to stack, so the launcher steps aside and the host's
   rail rendering takes over untouched.
-- The grid can be switched off on the Power-Up page; order and folders survive
+- The grid can be switched off on the 能力增强 page; order and folders survive
   the switch and are kept in `localStorage`.
 
 ### Workspace prompts
 
 Save reusable prompts and drop one into a new session without retyping it.
 
-- Open the sidebar **Power-Up** page, switch on **Workspace prompts**, then open
+- Open the sidebar **能力增强** page, switch on **Workspace prompts**, then open
   the **Prompts** tab. Prompts are grouped by workspace, each group collapsible,
   and every prompt card stays folded to just its title plus edit/delete until you
   open it. Create a prompt with an optional title, an optional workspace scope,
@@ -306,7 +306,7 @@ install dialog:
    registries — the same list the **Add plugin** dialog offers, including the
    npmmirror fallback. It stays on its loading state until that list has settled
    (loaded or failed) and only then shows the chooser. Star any registry to make
-   it Power-Up's default for later installs; otherwise the list starts from the
+   it the plugin's default for later installs; otherwise the list starts from the
    Add dialog's remembered choice.
 2. Type a version or pick one from the floating version list. The version in the
    input is authoritative: both install actions install exactly that version, so
@@ -315,10 +315,10 @@ install dialog:
    one **Current · latest** tag.
 3. **One-click install** installs the version in the input and skips both
    questions: by default the new copy is enabled and DSH restarts automatically.
-   The Power-Up page can turn either default off. With auto-enable off, the new
+   The 能力增强 page can turn either default off. With auto-enable off, the new
    version is left disabled and nothing restarts. With auto-restart off (or when
    the current runtime cannot restart itself), the completion panel closes
-   itself after a few seconds instead of staying on screen. Power-Up's own
+   itself after a few seconds instead of staying on screen. the plugin's own
    install keeps its background handoff and does not offer one-click.
 4. Otherwise, confirming removes the installed copy, checks the spec the way
    **Add plugin** does, and installs the selected version without enabling it.
@@ -340,10 +340,10 @@ install dialog:
    the built-in **Add plugin** / **Install** UI, or before this page loaded, are
    marked too.
 
-Power-Up installs itself through the same dialog (the one-click action is hidden
+The plugin installs itself through the same dialog (the one-click action is hidden
 for itself). Because removing the plugin unloads this panel, the Host answers
 first and then hands `removeBundle` → `inspect` → `installBundle(enabled: true)`
-to the built-in manager service, which keeps running after the Power-Up Host
+to the built-in manager service, which keeps running after the plugin's Host
 fiber is unloaded. The panel closes; refresh the page when the install finishes.
 
 ## Design notes
@@ -373,7 +373,7 @@ fiber is unloaded. The panel closes; refresh the page when the install finishes.
   change, row-specific actions degrade gracefully; session-level actions in the
   empty ledger area keep working.
 - **The stop reason rides the host's own job registry.** The panel belongs to
-  `@deepseek-ai/dsh-client-ui-jobs`, so Power-Up does not replace it: a capture
+  `@deepseek-ai/dsh-client-ui-jobs`, so the plugin does not replace it: a capture
   listener recognizes its `button[data-kill-state]`, maps the button to the live
   row (DOM order plus the row's `title` label), and opens the reason dialog.
   The typed reason goes to `POST /dsh-powerup/api/job-kill`, which calls the
@@ -422,19 +422,19 @@ fiber is unloaded. The panel closes; refresh the page when the install finishes.
   Host adds three loopback-only routes: `/dsh-powerup/api/restart` for the
   process restart, `/dsh-powerup/api/close` for closing the app without a
   relaunch, and `/dsh-powerup/api/self-update` for the self-install handoff.
-- **Power-Up's own install outlives its unload.** The Host route sends its
+- **the plugin's own install outlives its unload.** The Host route sends its
   answer, then a timer starts `removeBundle` → `inspect` →
   `installBundle(enabled: true)` through the built-in manager service. Removing
-  the bundle unloads Power-Up's own Host fiber, but the manager service and the
+  the bundle unloads the plugin's own Host fiber, but the manager service and the
   pending promise stay in the Host process, so the reinstall finishes; failures
   are appended to `~/.dsh/powerup/self-update.log`. The Host captures the
   version it was loaded from before removal and re-installs that version if the
-  check or install fails, so a failed self-install does not leave Power-Up
+  check or install fails, so a failed self-install does not leave 能力增强
   missing.
 - **One-click install is a client-side decision.** Both install actions use the
   version in the dialog input (so reinstall and downgrade are allowed) and both
   defaults live in the shared settings store (`dsh-powerup:settings:v1`), so the
-  Power-Up page and an open dialog agree without a reload. A one-click run
+  能力增强 page and an open dialog agree without a reload. A one-click run
   installs disabled — the same shape as **Add plugin** — then enables through
   `setBundleEnabled`, and posts the restart only when the defaults allow it. With
   auto-enable off the new copy stays disabled and nothing restarts. When no
@@ -471,7 +471,7 @@ fiber is unloaded. The panel closes; refresh the page when the install finishes.
 ### Conversation rendering enhancements
 
 A feature set for more readable conversations, toggled as a whole on the
-Power-Up page. Its first sub-feature is **reply masking**: each rule matches
+能力增强 page. Its first sub-feature is **reply masking**: each rule matches
 Agent reply prose and replaces matching fragments. Reasoning blocks, tool calls
 and user messages are never touched — only the assistant's answer text,
 including the final task summary.
@@ -484,8 +484,8 @@ Each rule has:
   `[已屏蔽]`),
 - an enable switch.
 
-Global rules are managed on the Power-Up page's **Masking** tab. Workspace rules
-are managed from the **PowerUp** tab in any conversation header (it appears
+Global rules are managed on the 能力增强 page's **Masking** tab. Workspace rules
+are managed from the **能力增强** tab in any conversation header (it appears
 after Trajectory). Both prompts and workspace rules live in ONE central store
 under `~/.dsh/dsh-powerup/` (`prompts.json` / `mask-rules.json`), with each
 record carrying its own workspace id, so the settings page can manage every
@@ -512,14 +512,14 @@ the running agent:
   (`text`, `kv`, `callout`, `bars`, `code`) that the panel renders directly, so
   the model can surface any additional user-facing content it finds useful
   without the plugin needing to anticipate every format.
-- The feature is on by default and can be switched off on the Power-Up page;
+- The feature is on by default and can be switched off on the 能力增强 page;
   reports are cached per session in memory and marked stale after a minute.
 
 ### Progress requirements, resizable panel and history
 
 Requirements are a **list of records** (just like prompts), managed in the
-Power-Up page's dedicated **Requirements** tab and in the conversation's
-Power-Up settings tab. On creation you pick the workspace (or "all workspaces");
+the plugin page's dedicated **Requirements** tab and in the conversation's
+plugin settings tab. On creation you pick the workspace (or "all workspaces");
 only scopes that actually contain requirements are listed. Each record can be
 enabled/disabled, edited and deleted. When generating progress you **check the
 requirements you want** — checked ones fill an editable text box that you may
@@ -540,7 +540,7 @@ reports stay browsable and are never discarded. The panel can clear the history
 explicitly. The **Refresh** button lives in the "Refresh progress" tab beside
 "New requirement"; while a call runs it becomes **Cancel**, and the panel
 returns to the Progress tab when it settles. A configurable **cooldown**
-(default 5 seconds, set on the Power-Up page) prevents accidental repeat
+(default 5 seconds, set on the 能力增强 page) prevents accidental repeat
 refreshes.
 
 ### Direct ask (no Agent)
@@ -564,7 +564,7 @@ close. It supports **continuous multi-turn Q&A** with **Chat**
 and **History** tabs. History is stored per **conversation**, each with an
 inline-editable title; a settings toggle can generate that title from the first
 message via one tiny, token-capped request. Both the open conversation and the
-archive are **persisted on disk**, in the central Power-Up store
+archive are **persisted on disk**, in the central 能力增强 store
 (`~/.dsh/dsh-powerup/direct-ask-history.json`), so they survive a reload, a
 different browser and a profile move; only finished exchanges are written
 (a streaming or failed turn never reloads as a stuck bubble), and the file
@@ -583,11 +583,11 @@ deliberately **not an Agent**: it uses a single `llm.prepareCall` + stream call
 per turn with a short
 instruction, so no system prompt sections, tools, skills, memory or background
 jobs are involved, and nothing is written to the session log. Toggle it off on
-the Power-Up page if you don't want the button.
+the 能力增强 page if you don't want the button.
 
 ### Dual send buttons
 
-When enabled on the Power-Up page, two compact controls appear at the right of
+When enabled on the 能力增强 page, two compact controls appear at the right of
 the composer: a queued send and an interrupt (steer) send. They bypass the
 system "busy Enter" preference:
 
@@ -670,7 +670,7 @@ pnpm test                       # build check + full test suite
 | `src/i18n/` | zh/en dictionaries and translator wiring |
 | `src/stores/` | settings, workspace prompts, mask rules (cache + subscription) |
 | `src/features/<name>/` | one directory per feature (launcher, context-menu, progress, quick-replies, plugin-update, direct-ask, ...) |
-| `src/ui/` | shared icons, styles, toast, popover placement, markdown renderer, Power-Up page |
+| `src/ui/` | shared icons, styles, toast, popover placement, markdown renderer, 能力增强 page |
 | `src/core/` | cross-feature installers (style injection) |
 | `src/apply.js` | `PREINSTALL` steps + the `REGISTRY` table that registers every host slot |
 

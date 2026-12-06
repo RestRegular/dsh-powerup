@@ -180,7 +180,7 @@
             item.hint ? h('span', { className: 'dsh-powerup-item-hint' }, item.hint) : null,
             )),
           h('div', { className: 'dsh-powerup-menu-foot' },
-            h('span', null, 'Power-Up'),
+            h('span', null, t('menu.title')),
             h('span', { className: 'dsh-powerup-dot' }),
             h('span', { className: 'dsh-powerup-menu-foot-id', title: menu.sessionId ?? '' }, shortId(menu.sessionId)),
           ),
