@@ -1,10 +1,23 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import fs, { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { registerHooks } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+// The Host half writes its stores under DSH_HOME. Point it at a throwaway
+// directory before the Host module is imported, so running the suite never
+// touches the real profile's settings, prompts or quick-reply state.
+const sandboxHome = mkdtempSync(path.join(tmpdir(), 'powerup-smoke-'));
+const savedDshHome = process.env.DSH_HOME;
+process.env.DSH_HOME = sandboxHome;
+process.on('exit', () => {
+  if (savedDshHome === undefined) delete process.env.DSH_HOME;
+  else process.env.DSH_HOME = savedDshHome;
+  rmSync(sandboxHome, { recursive: true, force: true });
+});
 
 // The Host half imports the DSH tool DSL. Map it to a local stub so the suite
 // runs outside a DSH installation; every other specifier resolves normally.
@@ -316,7 +329,7 @@ assert.ok(!/card\.detail \?\? null/u.test(source), 'the detail modal does not re
 // right-click menu + coupled install entry, both default off.
 assert.ok(/featureCard\('launcher'[\s\S]{0,400}launcherContextMenu/u.test(source), 'the launcher card carries the action-menu settings');
 assert.ok(/DEFAULT_SETTINGS[\s\S]{0,400}launcherContextMenu: false/u.test(source), 'the action menu is off by default');
-assert.ok(/launcherContextMenu === false && settingsValue\.launcherMenuInstall === true/u.test(source), 'disabling the menu disables its install entry');
+assert.ok(/launcherContextMenu === false && merged\.launcherMenuInstall === true/u.test(source), 'disabling the menu disables its install entry');
 
 // The theme service is a late-provided dependency: wait for it on cold start.
 assert.ok(/ctx\.inject\(\['theme'\], \(scope\) => \{ install\(scope\); \}\)/u.test(source), 'theme toggle waits for the late theme service');
@@ -1879,6 +1892,13 @@ const ALL_ON_SETTINGS = {
 const savedGetItem = globalThis.localStorage.getItem;
 globalThis.localStorage.getItem = () => null;
 assert.deepEqual(update.readSettings(), ALL_ON_SETTINGS);
+// The Client's defaults and the Host document's defaults must be the same
+// object shape, or a fresh browser would show one thing while the Host stored
+// another.
+{
+  const { defaultSettings } = await import(new URL('../lib/settings.js', import.meta.url).href);
+  assert.deepEqual(defaultSettings(), ALL_ON_SETTINGS, 'the Host defaults match the Client defaults');
+}
 globalThis.localStorage.getItem = () => '{"enabled":false}';
 assert.deepEqual(update.readSettings(), { ...ALL_ON_SETTINGS, contextMenu: false }, 'the legacy enabled flag migrates to contextMenu');
 globalThis.localStorage.getItem = () => JSON.stringify({
@@ -1895,43 +1915,88 @@ assert.deepEqual(update.readSettings(), {
 });
 globalThis.localStorage.getItem = savedGetItem;
 
-// Toggling quick replies mirrors the switch to the Host so it can add/remove
-// the tool and the injected system-prompt section.
+// Every change also writes the shared Host settings document, so a switch set
+// here is what another browser (and the desktop app) reads back.
 {
   const savedFetch = globalThis.fetch;
   const posted = [];
   globalThis.fetch = async (url, init) => {
     posted.push({ url: String(url), init });
-    return { ok: true, async json() { return { ok: true }; } };
+    return { ok: true, async json() { return { ok: true, settings: {} }; } };
   };
+  const quickPosts = () => posted.filter((entry) => /\/api\/quick-replies$/u.test(entry.url));
+  const settingsPosts = () => posted.filter((entry) => /\/api\/settings$/u.test(entry.url));
+
   update.setSettings({ quickReplies: false });
   await new Promise((r) => setImmediate(r));
-  assert.equal(posted.length, 1, 'one sync POST on toggle');
-  assert.match(posted[0].url, /\/dsh-powerup\/api\/quick-replies$/u);
-  const body = JSON.parse(posted[0].init.body);
+  assert.equal(quickPosts().length, 1, 'one sync POST on toggle');
+  assert.match(quickPosts()[0].url, /\/dsh-powerup\/api\/quick-replies$/u);
+  const body = JSON.parse(quickPosts()[0].init.body);
   assert.deepEqual(body, { action: 'set-enabled', enabled: false });
+  assert.equal(settingsPosts().length, 1, 'the same change lands in the shared settings document');
+  assert.deepEqual(JSON.parse(settingsPosts()[0].init.body), { settings: { quickReplies: false } });
   // An unchanged value must not re-post (a no-op toggle).
   update.setSettings({ quickReplies: false });
   await new Promise((r) => setImmediate(r));
-  assert.equal(posted.length, 1, 'unchanged flag does not re-post');
+  assert.equal(quickPosts().length, 1, 'unchanged flag does not re-post');
   update.setSettings({ quickReplies: true });
   await new Promise((r) => setImmediate(r));
-  assert.equal(posted.length, 2);
-  assert.deepEqual(JSON.parse(posted[1].init.body), { action: 'set-enabled', enabled: true });
+  assert.equal(quickPosts().length, 2);
+  assert.deepEqual(JSON.parse(quickPosts()[1].init.body), { action: 'set-enabled', enabled: true });
   // The mode selector mirrors itself the same way, so the Host can swap the
   // tool registration for the text-format prompt section.
   update.setSettings({ quickRepliesMode: 'text' });
   await new Promise((r) => setImmediate(r));
-  assert.equal(posted.length, 3, 'one sync POST on mode change');
-  assert.deepEqual(JSON.parse(posted[2].init.body), { action: 'set-mode', mode: 'text' });
+  assert.equal(quickPosts().length, 3, 'one sync POST on mode change');
+  assert.deepEqual(JSON.parse(quickPosts()[2].init.body), { action: 'set-mode', mode: 'text' });
   update.setSettings({ quickRepliesMode: 'text' });
   await new Promise((r) => setImmediate(r));
-  assert.equal(posted.length, 3, 'unchanged mode does not re-post');
+  assert.equal(quickPosts().length, 3, 'unchanged mode does not re-post');
   update.setSettings({ quickRepliesMode: 'tool' });
   await new Promise((r) => setImmediate(r));
-  assert.equal(posted.length, 4);
-  assert.deepEqual(JSON.parse(posted[3].init.body), { action: 'set-mode', mode: 'tool' });
+  assert.equal(quickPosts().length, 4);
+  assert.deepEqual(JSON.parse(quickPosts()[3].init.body), { action: 'set-mode', mode: 'tool' });
   globalThis.fetch = savedFetch;
+}
+
+// Loading is what makes a switch set in the desktop app visible in a browser:
+// the shared document wins over this browser's own cache. A browser that never
+// saved anything still shows its cached values, and hands them to the Host once
+// so a fresh profile does not start from the defaults.
+{
+  const savedFetch = globalThis.fetch;
+  const savedGetItem = globalThis.localStorage.getItem;
+  // This browser has never stored anything: its cache is the defaults.
+  globalThis.localStorage.getItem = () => null;
+  let answer = { ok: true, stored: true, version: 1, settings: { quickRepliesMode: 'text', dualSend: true } };
+  const posts = [];
+  globalThis.fetch = async (url, init) => {
+    if (init?.method === 'POST') posts.push({ url: String(url), body: JSON.parse(init.body) });
+    return { ok: true, async json() { return answer; } };
+  };
+  const adopted = await update.loadSettings(true);
+  assert.equal(adopted.quickRepliesMode, 'text', 'the Host document wins over the browser cache');
+  assert.equal(update.getSettings().quickRepliesMode, 'text', 'the store holds the shared value');
+  assert.equal(update.getSettings().dualSend, true);
+  assert.equal(posts.length, 0, 'an existing document is never overwritten on load');
+
+  // A fresh profile: nothing stored yet, so this browser's cache seeds the file.
+  answer = { ok: true, stored: false, version: 1, settings: update.defaultSettings ?? {} };
+  globalThis.localStorage.getItem = () => JSON.stringify({ quickRepliesMode: 'tool', dualSend: false, taskProgressCooldown: 9 });
+  update.applySettings(update.readSettings());
+  const seeded = await update.loadSettings(true);
+  assert.equal(seeded.quickRepliesMode, 'tool', 'the cache is kept when the Host has nothing');
+  assert.equal(seeded.taskProgressCooldown, 9);
+  assert.equal(posts.length, 1, 'a fresh profile is seeded exactly once');
+  assert.deepEqual(posts[0].body.settings, seeded, 'the whole cache is handed to the Host');
+
+  // An unreachable Host leaves the cache alone instead of blanking the page.
+  globalThis.fetch = async () => { throw new Error('offline'); };
+  const offline = await update.loadSettings(true);
+  assert.equal(offline.quickRepliesMode, 'tool', 'an offline Host keeps the cached settings');
+
+  globalThis.fetch = savedFetch;
+  globalThis.localStorage.getItem = savedGetItem;
 }
 
 // Workspace prompts: storage shape, scoping, label fallback, and workspace
@@ -2606,6 +2671,71 @@ await host.__test.handle(
 assert.equal(JSON.parse(modeTool.body).mode, 'tool');
 assert.equal(host.__test.getQuickRepliesMode(), 'tool');
 
+// The shared settings document: one file the desktop app and every browser
+// read, so a switch flipped in one place is not lost in another. The route is
+// exercised against a throwaway DSH_HOME so the real profile is untouched.
+{
+  const savedHome = process.env.DSH_HOME;
+  const home = mkdtempSync(path.join(tmpdir(), 'powerup-settings-'));
+  process.env.DSH_HOME = home;
+  try {
+    const fresh = fakeResponse();
+    await host.__test.handle({
+      method: 'GET', url: '/dsh-powerup/api/settings', headers: {},
+      socket: { remoteAddress: '127.0.0.1' },
+    }, fresh);
+    assert.equal(fresh.status, 200);
+    const freshBody = JSON.parse(fresh.body);
+    assert.equal(freshBody.ok, true);
+    assert.equal(freshBody.stored, false, 'a fresh profile reports nothing stored, so a client knows to seed it');
+    assert.equal(freshBody.settings.quickRepliesMode, 'tool', 'the defaults come back complete');
+
+    const saved = fakeResponse();
+    await host.__test.handle(
+      fakeJsonRequest('/dsh-powerup/api/settings', { settings: { quickRepliesMode: 'text', dualSend: true } }),
+      saved,
+    );
+    assert.equal(saved.status, 200);
+    const savedBody = JSON.parse(saved.body);
+    assert.equal(savedBody.ok, true);
+    assert.equal(savedBody.settings.quickRepliesMode, 'text');
+    assert.equal(savedBody.settings.dualSend, true);
+    // The Host keeps its own quick-reply registration in step with the document.
+    assert.equal(host.__test.getQuickRepliesMode(), 'text', 'the Host follows the stored mode');
+
+    // Another browser (or a restart) reads the same values back.
+    const reread = fakeResponse();
+    await host.__test.handle({
+      method: 'GET', url: '/dsh-powerup/api/settings', headers: {},
+      socket: { remoteAddress: '127.0.0.1' },
+    }, reread);
+    const rereadBody = JSON.parse(reread.body);
+    assert.equal(rereadBody.stored, true);
+    assert.equal(rereadBody.settings.quickRepliesMode, 'text', 'the mode survives a fresh read');
+    assert.equal(rereadBody.settings.dualSend, true);
+    assert.equal(rereadBody.settings.quickReplies, true, 'a patch merges instead of replacing');
+    assert.ok(existsSync(path.join(home, 'dsh-powerup', 'settings.json')), 'the document lives in the central store');
+
+    const wrongMethod = fakeResponse();
+    await host.__test.handle({
+      method: 'PUT', url: '/dsh-powerup/api/settings', headers: {},
+      socket: { remoteAddress: '127.0.0.1' },
+    }, wrongMethod);
+    assert.equal(wrongMethod.status, 405, 'only GET and POST are accepted');
+
+    // Restore the Host's in-memory mode so later assertions see the default.
+    await host.__test.handle(
+      fakeJsonRequest('/dsh-powerup/api/settings', { quickRepliesMode: 'tool' }),
+      fakeResponse(),
+    );
+    assert.equal(host.__test.getQuickRepliesMode(), 'tool');
+  } finally {
+    if (savedHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = savedHome;
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
 const killCalls = [];
 const killJobs = {
   kill(jobId, sessionId, reason) {
@@ -2836,6 +2966,9 @@ assert.equal(cancelled, 1, 'forced action cancels the running agent before the r
   assert.ok(path.endsWith(STORE_DIR_NAME + '\\prompts.json') || path.endsWith(STORE_DIR_NAME + '/prompts.json'), 'prompt store is under ~/.dsh/dsh-powerup');
   assert.equal(path, storePath(PROMPTS_FILE), 'promptStorePath delegates to the central storePath');
   assert.ok(storePath(MASK_RULES_FILE).endsWith('mask-rules.json'), 'mask rules use the same central directory');
+  // Settings are shared too: one document on disk, so the desktop app and every
+  // browser read the same switches instead of each keeping its own copy.
+  assert.ok(storePath(host.__test.SETTINGS_FILE_NAME).endsWith('settings.json'), 'settings use the same central directory');
 }
 
 assert.equal(host.__test.normalizeStopReason('  a\nb\tc  '), 'a b c');

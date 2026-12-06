@@ -32,6 +32,10 @@
  *   GET  /dsh-powerup/api/quick-replies → reads the current session's options
  *   POST /dsh-powerup/api/quick-replies → clears them after a user message
  *   POST /dsh-powerup/api/system-theme → flips the Windows OS light/dark mode
+ *   GET  /dsh-powerup/api/settings  → the shared settings document every
+ *                                     browser reads (the Host is authoritative)
+ *   POST /dsh-powerup/api/settings  → merges a patch into that document, so the
+ *                                     desktop app and a browser agree
  *
  * The Client half drives other plugins' installation through the built-in
  * `pluginManager` Remote. Only the process restart, the self-update handoff,
@@ -74,6 +78,12 @@ import {
   createQuickRepliesStore,
   createQuickRepliesTool,
 } from './lib/quick-replies.js';
+import {
+  SETTINGS_FILE,
+  SETTINGS_VERSION,
+  createSettingsStore,
+  normalizeSettingsPatch,
+} from './lib/settings.js';
 import { describeSystemTheme, setSystemTheme } from './lib/system-theme.js';
 
 /** Prefix owned by this plugin. */
@@ -127,6 +137,8 @@ const PROGRESS_REQUIREMENTS_FILE = 'progress-requirements.json';
 const PROGRESS_HISTORY_FILE = 'progress-history.json';
 /** Persisted light-Q&A conversations (one open per session + the shared archive). */
 const DIRECT_ASK_HISTORY_FILE_NAME = DIRECT_ASK_HISTORY_FILE;
+/** Persisted settings: one document shared by the app and every browser. */
+const SETTINGS_FILE_NAME = SETTINGS_FILE;
 /** Legacy relative location inside a workspace, used only for migration. */
 const LEGACY_STORE_DIR = join('.dsh', 'dsh-powerup');
 
@@ -355,8 +367,43 @@ function getQuickRepliesMode() {
   return quickRepliesMode;
 }
 
+/**
+ * The shared settings store. One instance per call: the document is tiny and
+ * every read is a fresh file read, so a patch from another browser is visible
+ * on the next request.
+ */
+function settingsStore() {
+  return createSettingsStore({
+    file: storePath(SETTINGS_FILE_NAME),
+    readFile: readFileSync,
+    writeFile: writeFileSync,
+    mkdir: mkdirSync,
+    dirname,
+  });
+}
+
+/**
+ * Write a patch into the shared settings document. The quick-reply switches are
+ * part of that document, so a Host-side change must land there too — otherwise
+ * the next browser load would read the old value and push it back.
+ * @param {unknown} patch
+ * @returns {Record<string, unknown>|null} the stored document, or null on failure
+ */
+function persistSettings(patch) {
+  const clean = normalizeSettingsPatch(patch);
+  if (Object.keys(clean).length === 0) return null;
+  try {
+    return settingsStore().merge(clean);
+  } catch {
+    return null;
+  }
+}
+
 /** Persist both switches together; the state file is tiny and read at startup. */
 function persistQuickRepliesState() {
+  // The shared document is the authority; the per-feature file stays as the
+  // legacy fallback for a profile written before it existed.
+  persistSettings({ quickReplies: quickRepliesEnabled, quickRepliesMode });
   try {
     mkdirSync(dirname(storePath(QUICK_REPLIES_ENABLED_FILE)), { recursive: true });
     writeFileSync(
@@ -399,6 +446,26 @@ function subscribeQuickRepliesEnabled(listener) {
 
 /** Load persisted quick-replies switch once at module load. */
 function loadQuickRepliesEnabled() {
+  // The shared settings document is the authority: it holds the switch and the
+  // trigger mode together with every other option, so the desktop app and a
+  // browser can never disagree. The older per-feature file is only the fallback
+  // for a profile written before the document existed.
+  try {
+    const shared = createSettingsStore({
+      file: storePath(SETTINGS_FILE_NAME),
+      readFile: readFileSync,
+      writeFile: writeFileSync,
+      mkdir: mkdirSync,
+      dirname,
+    }).read();
+    if (shared.stored === true) {
+      quickRepliesEnabled = shared.settings.quickReplies !== false;
+      quickRepliesMode = shared.settings.quickRepliesMode === 'text' ? 'text' : 'tool';
+      return;
+    }
+  } catch {
+    /* Fall through to the legacy switch file. */
+  }
   try {
     const parsed = JSON.parse(readFileSync(storePath(QUICK_REPLIES_ENABLED_FILE), 'utf8'));
     if (parsed !== null && typeof parsed === 'object' && parsed.enabled !== undefined) {
@@ -407,6 +474,10 @@ function loadQuickRepliesEnabled() {
     if (parsed !== null && typeof parsed === 'object' && parsed.mode === 'text') {
       quickRepliesMode = 'text';
     }
+    // A profile written before the shared document existed: seed it from the
+    // legacy file once, so the next browser reads the same values instead of
+    // falling back to its own defaults.
+    persistSettings({ quickReplies: quickRepliesEnabled, quickRepliesMode });
   } catch {
     /* Missing or corrupt file: keep the default (on). */
   }
@@ -650,8 +721,56 @@ async function handle(req, res, ctx) {
 
   const url = new URL(req.url ?? ROUTE, 'http://localhost');
   const op = url.pathname.slice(ROUTE.length).replace(/^\/+/u, '') || url.searchParams.get('op') || '';
-  if (op !== '' && op !== 'restart' && op !== 'close' && op !== 'self-update' && op !== 'audit' && op !== 'job-kill' && op !== 'prompts' && op !== 'mask-rules' && op !== 'progress' && op !== 'progress-requirements' && op !== 'progress-history' && op !== 'direct-ask' && op !== 'direct-ask-history' && op !== 'ask-title' && op !== 'quick-replies' && op !== 'system-theme') {
+  if (op !== '' && op !== 'restart' && op !== 'close' && op !== 'self-update' && op !== 'audit' && op !== 'job-kill' && op !== 'prompts' && op !== 'mask-rules' && op !== 'progress' && op !== 'progress-requirements' && op !== 'progress-history' && op !== 'direct-ask' && op !== 'direct-ask-history' && op !== 'ask-title' && op !== 'quick-replies' && op !== 'settings' && op !== 'system-theme') {
     sendJson(res, { ok: false, error: 'not-found' }, 404);
+    return;
+  }
+
+  if (op === 'settings') {
+    // One shared document for every browser and the desktop app. `stored`
+    // tells a first-run client whether anything was ever saved, so it knows to
+    // migrate its localStorage copy instead of adopting the defaults.
+    const store = settingsStore();
+    if (req.method === 'GET') {
+      try {
+        sendJson(res, { ok: true, ...store.read() });
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500);
+      }
+      return;
+    }
+    if (req.method === 'POST') {
+      let body;
+      try {
+        body = await readJsonBody(req);
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 400);
+        return;
+      }
+      // Accept `{settings: {...}}` and a bare patch object, so a caller can post
+      // the whole document or a single switch.
+      const patch = body !== null && typeof body === 'object' && body.settings !== null && typeof body.settings === 'object'
+        ? body.settings
+        : body;
+      try {
+        const settings = store.merge(patch);
+        // Keep the in-memory quick-reply switches in step with the document, so
+        // a browser that changes them here re-registers the tool/section even
+        // when the Host was restarted since.
+        const clean = normalizeSettingsPatch(patch);
+        if (Object.prototype.hasOwnProperty.call(clean, 'quickReplies')) {
+          setQuickRepliesEnabled(settings.quickReplies !== false);
+        }
+        if (Object.prototype.hasOwnProperty.call(clean, 'quickRepliesMode')) {
+          setQuickRepliesMode(settings.quickRepliesMode);
+        }
+        sendJson(res, { ok: true, version: SETTINGS_VERSION, stored: true, settings });
+      } catch (error) {
+        sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500);
+      }
+      return;
+    }
+    sendJson(res, { ok: false, error: 'method-not-allowed' }, 405);
     return;
   }
 
@@ -1527,6 +1646,8 @@ export const __test = {
   PROGRESS_REQUIREMENTS_FILE,
   PROGRESS_HISTORY_FILE,
   DIRECT_ASK_HISTORY_FILE_NAME,
+  SETTINGS_FILE_NAME,
+  SETTINGS_VERSION,
   ASK_LIMITS,
   clampAskLimit,
   resolveAskLimits,

@@ -40,9 +40,18 @@ Right-click empty space in the ledger:
 - **Open the 能力增强 page** — the sidebar control panel.
 
 The sidebar **能力增强** page turns the menu on or off and lists the available
-actions. The setting is stored in the browser. It also holds the defaults for
+actions. Every switch and option on that page lives in one settings document on
+this machine (`~/.dsh/dsh-powerup/settings.json`), so the desktop app and any
+browser opening the same Host always see the same values — flip something in
+the app and a browser tab picks it up. It also holds the defaults for
 **one-click install** (auto-enable and auto-restart), which the plugin installer
 uses.
+
+`localStorage` is only a cache now: it paints the page before the Host answers
+and seeds a fresh profile on the very first run. The Host document is
+authoritative, so it never overwrites a stored value, and the page re-reads it
+when a tab becomes active again — that is how a change made in the app reaches
+an already-open browser tab without a reload.
 
 ### Switch sessions from the title
 
@@ -177,7 +186,10 @@ describing the format.
 - **Mode.** The **触发方式** selector under the card's More fold switches between
   the two modes. They are mutually exclusive at the Host: tool mode registers the
   tool plus its prompt section, text mode registers only the text-format prompt
-  section. The choice persists across restarts.
+  section. The choice persists across restarts, and it is part of the shared
+  settings document — so a mode chosen in the desktop app is the mode a browser
+  shows, instead of the browser pushing its own default back to the Host on
+  load.
 
 ### Sidebar launcher
 
@@ -433,8 +445,9 @@ fiber is unloaded. The panel closes; refresh the page when the install finishes.
   missing.
 - **One-click install is a client-side decision.** Both install actions use the
   version in the dialog input (so reinstall and downgrade are allowed) and both
-  defaults live in the shared settings store (`dsh-powerup:settings:v1`), so the
-  能力增强 page and an open dialog agree without a reload. A one-click run
+  defaults live in the shared settings document (`~/.dsh/dsh-powerup/settings.json`,
+  mirrored into `localStorage` as a cache), so the 能力增强 page, an open dialog
+  and any other browser agree without a reload. A one-click run
   installs disabled — the same shape as **Add plugin** — then enables through
   `setBundleEnabled`, and posts the restart only when the defaults allow it. With
   auto-enable off the new copy stays disabled and nothing restarts. When no
@@ -625,7 +638,9 @@ composer, shows the shared "inserted" toast, and deliberately skips both
 
 Text mode swaps both halves. The Host registers only the format instruction
 (`dsh-powerup:quick-replies-text`) and drops the tool registration, so the two
-modes never coexist; the mode lives in the same state file as the enabled flag.
+modes never coexist; the mode lives in the shared settings document
+(`~/.dsh/dsh-powerup/settings.json`) next to the enabled flag, so it is the same
+in every browser instead of being whatever the last page load happened to hold.
 The Client then stops polling the Host store and instead scans the transcript on
 a 400 ms timer: it walks `[data-chat-flow-kind="assistant-step"]` rows of the
 active session, reads the text of each `.md-code-block` body

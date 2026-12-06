@@ -1,5 +1,19 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { registerHooks } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// The Host half keeps its stores under DSH_HOME; point it at a throwaway
+// directory so importing it never reads or writes the real profile.
+const sandboxHome = mkdtempSync(join(tmpdir(), 'powerup-host-'));
+const savedDshHome = process.env.DSH_HOME;
+process.env.DSH_HOME = sandboxHome;
+process.on('exit', () => {
+  if (savedDshHome === undefined) delete process.env.DSH_HOME;
+  else process.env.DSH_HOME = savedDshHome;
+  rmSync(sandboxHome, { recursive: true, force: true });
+});
 
 import {
   STEP_READ_TOOL_NAME,
