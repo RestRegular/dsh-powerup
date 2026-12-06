@@ -747,6 +747,39 @@ menuCore.stop();
 assert.ok(launcher.launcherMenuEntries instanceof Map, 'the launcher menu registry is a Map');
 assert.equal(launcher.launcherMenuEntries.size, 0, 'the launcher action menu ships empty');
 
+// The menu's built-in entries are the settings shortcut only: resetting the
+// layout is no longer offered, and the install entry must know which tile the
+// menu was opened on so it can open that plugin's own install card.
+{
+  const seen = [];
+  const targetCore = launcher.createLauncherCore({
+    t: (key) => key,
+    isEnabled: () => true,
+    read: () => null,
+    write: () => {},
+    listPanels: () => [],
+    menuEnabled: () => true,
+    openSettings: () => true,
+    menuEntries: (target) => {
+      seen.push(target);
+      return [{
+        id: 'install-plugin',
+        label: 'install',
+        run: () => {},
+      }];
+    },
+  });
+  const builtins = targetCore.__debug.currentMenuEntries({ kind: 'panel', key: 'powerup', label: 'Power-Up' });
+  assert.deepEqual(builtins.map((entry) => entry.id), ['open-settings', 'install-plugin'],
+    'the menu offers the settings entry plus the contributed install entry');
+  assert.equal(builtins.some((entry) => entry.id === 'reset-layout'), false, 'the reset-layout entry is gone');
+  assert.equal(seen.length, 1);
+  assert.deepEqual(seen[0], { kind: 'panel', key: 'powerup', label: 'Power-Up' },
+    'the contributed entries receive the tile the menu was opened on');
+  assert.equal(targetCore.__debug.currentMenuEntries().length, 2, 'no tile still yields the same entries');
+  targetCore.stop();
+}
+
 // ---------------------------------------------------------------------------
 // Host row shapes. 0.2.2 wraps every panel row in a cell element
 // (div.panelEntry, plus its unpin overlay) and the More row in span.moreAnchor,
@@ -1528,21 +1561,17 @@ for (const key of ['quickReplies.insert']) {
   // The rendered block is hidden and marked so the locate loop can tell it apart.
   assert.ok(/data-powerup-quick-replies-source/u.test(source), 'the parsed block is marked');
   assert.ok(/block\.style\.display = 'none'/u.test(source), 'the parsed block is hidden from the reply');
+  // One trigger only: the Agent writes the block, so the card has no sub-mode
+  // selector and the retired keys are gone from both dictionaries.
   for (const key of ['page.quickRepliesMode', 'page.quickRepliesModeTool', 'page.quickRepliesModeText',
     'page.quickRepliesModeToolHint', 'page.quickRepliesModeTextHint']) {
-    assert.ok(update.DICT.zh[key] !== undefined, `zh dictionary has ${key}`);
-    assert.ok(update.DICT.en[key] !== undefined, `en dictionary has ${key}`);
+    assert.equal(update.DICT.zh[key], undefined, `zh dictionary drops the retired ${key}`);
+    assert.equal(update.DICT.en[key], undefined, `en dictionary drops the retired ${key}`);
   }
-  assert.ok(update.CSS.includes('.dsh-powerup-segment-option'), 'the mode selector has its own segmented style');
-  // The card exposes the sub-mode inside its "More" fold, like the other
-  // multi-option cards; the switch itself stays on the card head.
-  assert.ok(/featureCard\('quickReplies'[\s\S]{0,600}segmentedRow\(\s*'quickRepliesMode'/u.test(source),
-    'the quick-replies card carries the trigger-mode selector');
-  assert.ok(/const segmentedRow = \(key, value, label, hint, options\)/u.test(source),
-    'segmented rows share one helper');
-  assert.ok(/role: 'group'/u.test(source) && /'aria-pressed'/u.test(source), 'the segmented control is accessible');
-
-  // Opening the fold renders the selector with the stored mode pressed.
+  assert.ok(!/segmentedRow/u.test(source), 'the shared segmented-row helper is gone with its only caller');
+  assert.ok(!/dsh-powerup-segment/u.test(update.CSS), 'the segmented-control style is gone');
+  assert.ok(!/featureCard\('quickReplies'[\s\S]{0,400}quickRepliesMode/u.test(source),
+    'the quick-replies card carries no trigger-mode selector');
   resetHooks();
   const pageTree = moduleExports.__test.PowerUpPage({ ctx });
   const findCard = (tree) => {
@@ -1556,31 +1585,7 @@ for (const key of ['quickReplies.insert']) {
     }
     return null;
   };
-  const quickSection = findCard(pageTree);
-  assert.ok(quickSection !== null, 'the quick-replies card is rendered');
-  const findNode = (tree, test) => {
-    const stack = [tree];
-    while (stack.length > 0) {
-      const node = stack.pop();
-      if (node !== null && typeof node === 'object' && test(node)) return node;
-      for (const child of node?.props?.children ?? []) {
-        if (child && typeof child === 'object') stack.push(child);
-      }
-    }
-    return null;
-  };
-  const moreButton = findNode(quickSection,
-    (node) => node.props?.className?.includes?.('dsh-powerup-more-link') === true);
-  assert.ok(moreButton !== null, 'the quick-replies card offers the More fold');
-  moreButton.props.onClick();
-  beginRender();
-  const expandedPage = moduleExports.__test.PowerUpPage({ ctx });
-  const expandedSection = findCard(expandedPage);
-  const expandedJson = JSON.stringify(expandedSection);
-  assert.ok(expandedJson.includes('dsh-powerup-segment-option'), 'opening the fold shows the trigger-mode selector');
-  assert.ok(expandedJson.includes('工具触发') && expandedJson.includes('文本解析'),
-    'both trigger modes are offered');
-  assert.ok(expandedJson.includes('"aria-pressed":"true"'), 'the stored mode is the pressed one');
+  assert.ok(findCard(pageTree) !== null, 'the quick-replies card is still rendered');
 
   // Locating the block in the live reply tree: the last assistant row that
   // still has no user message after it wins, and the raw block is hidden.
@@ -1889,7 +1894,7 @@ assert.ok(/'dsh-powerup-prompt-new dsh-powerup-req-create'[\s\S]{0,200}'progress
 const ALL_ON_SETTINGS = {
   contextMenu: true, launcher: true, launcherContextMenu: true, launcherMenuInstall: false, sessionSwitch: true, jobStop: true,
   update: true, locateSession: true, scrollToTop: true, themeToggle: true, themeToggleSystem: false, contentRendering: true, dualSend: false, workspacePrompts: true,
-  taskProgress: true, taskProgressCooldown: 5, quickReplies: true, quickRepliesMode: 'tool', directAsk: true, directAskAutoTitle: false,
+  taskProgress: true, taskProgressCooldown: 5, quickReplies: true, directAsk: true, directAskAutoTitle: false,
   directAskHistoryLimit: 30, directAskTurnsLimit: 200, oneClickEnable: true, oneClickRestart: true,
 };
 const savedGetItem = globalThis.localStorage.getItem;
@@ -1907,13 +1912,13 @@ assert.deepEqual(update.readSettings(), { ...ALL_ON_SETTINGS, contextMenu: false
 globalThis.localStorage.getItem = () => JSON.stringify({
   contextMenu: false, launcher: false, launcherContextMenu: false, launcherMenuInstall: false, sessionSwitch: false, jobStop: false,
   update: false, locateSession: false, scrollToTop: false, themeToggle: false, contentRendering: false, dualSend: true, workspacePrompts: false,
-  taskProgress: false, quickReplies: false, quickRepliesMode: 'text', directAsk: false, directAskAutoTitle: true,
+  taskProgress: false, quickReplies: false, directAsk: false, directAskAutoTitle: true,
   directAskHistoryLimit: 7, directAskTurnsLimit: 40, oneClickEnable: false, oneClickRestart: false,
 });
 assert.deepEqual(update.readSettings(), {
   contextMenu: false, launcher: false, launcherContextMenu: false, launcherMenuInstall: false, sessionSwitch: false, jobStop: false,
   update: false, locateSession: false, scrollToTop: false, themeToggle: false, themeToggleSystem: false, contentRendering: false, dualSend: true, workspacePrompts: false,
-  taskProgress: false, taskProgressCooldown: 5, quickReplies: false, quickRepliesMode: 'text', directAsk: false, directAskAutoTitle: true,
+  taskProgress: false, taskProgressCooldown: 5, quickReplies: false, directAsk: false, directAskAutoTitle: true,
   directAskHistoryLimit: 7, directAskTurnsLimit: 40, oneClickEnable: false, oneClickRestart: false,
 });
 globalThis.localStorage.getItem = savedGetItem;
@@ -1946,19 +1951,11 @@ globalThis.localStorage.getItem = savedGetItem;
   await new Promise((r) => setImmediate(r));
   assert.equal(quickPosts().length, 2);
   assert.deepEqual(JSON.parse(quickPosts()[1].init.body), { action: 'set-enabled', enabled: true });
-  // The mode selector mirrors itself the same way, so the Host can swap the
-  // tool registration for the text-format prompt section.
+  // The retired trigger-mode key is not a setting any more: writing it changes
+  // nothing and must not reach the Host.
   update.setSettings({ quickRepliesMode: 'text' });
   await new Promise((r) => setImmediate(r));
-  assert.equal(quickPosts().length, 3, 'one sync POST on mode change');
-  assert.deepEqual(JSON.parse(quickPosts()[2].init.body), { action: 'set-mode', mode: 'text' });
-  update.setSettings({ quickRepliesMode: 'text' });
-  await new Promise((r) => setImmediate(r));
-  assert.equal(quickPosts().length, 3, 'unchanged mode does not re-post');
-  update.setSettings({ quickRepliesMode: 'tool' });
-  await new Promise((r) => setImmediate(r));
-  assert.equal(quickPosts().length, 4);
-  assert.deepEqual(JSON.parse(quickPosts()[3].init.body), { action: 'set-mode', mode: 'tool' });
+  assert.equal(quickPosts().length, 2, 'the retired mode key posts nothing');
   globalThis.fetch = savedFetch;
 }
 
@@ -1971,24 +1968,24 @@ globalThis.localStorage.getItem = savedGetItem;
   const savedGetItem = globalThis.localStorage.getItem;
   // This browser has never stored anything: its cache is the defaults.
   globalThis.localStorage.getItem = () => null;
-  let answer = { ok: true, stored: true, version: 1, settings: { quickRepliesMode: 'text', dualSend: true } };
+  let answer = { ok: true, stored: true, version: 1, settings: { quickReplies: false, dualSend: true } };
   const posts = [];
   globalThis.fetch = async (url, init) => {
     if (init?.method === 'POST') posts.push({ url: String(url), body: JSON.parse(init.body) });
     return { ok: true, async json() { return answer; } };
   };
   const adopted = await update.loadSettings(true);
-  assert.equal(adopted.quickRepliesMode, 'text', 'the Host document wins over the browser cache');
-  assert.equal(update.getSettings().quickRepliesMode, 'text', 'the store holds the shared value');
+  assert.equal(adopted.quickReplies, false, 'the Host document wins over the browser cache');
+  assert.equal(update.getSettings().quickReplies, false, 'the store holds the shared value');
   assert.equal(update.getSettings().dualSend, true);
   assert.equal(posts.length, 0, 'an existing document is never overwritten on load');
 
   // A fresh profile: nothing stored yet, so this browser's cache seeds the file.
   answer = { ok: true, stored: false, version: 1, settings: update.defaultSettings ?? {} };
-  globalThis.localStorage.getItem = () => JSON.stringify({ quickRepliesMode: 'tool', dualSend: false, taskProgressCooldown: 9 });
+  globalThis.localStorage.getItem = () => JSON.stringify({ quickReplies: true, dualSend: false, taskProgressCooldown: 9 });
   update.applySettings(update.readSettings());
   const seeded = await update.loadSettings(true);
-  assert.equal(seeded.quickRepliesMode, 'tool', 'the cache is kept when the Host has nothing');
+  assert.equal(seeded.quickReplies, true, 'the cache is kept when the Host has nothing');
   assert.equal(seeded.taskProgressCooldown, 9);
   assert.equal(posts.length, 1, 'a fresh profile is seeded exactly once');
   assert.deepEqual(posts[0].body.settings, seeded, 'the whole cache is handed to the Host');
@@ -1996,7 +1993,7 @@ globalThis.localStorage.getItem = savedGetItem;
   // An unreachable Host leaves the cache alone instead of blanking the page.
   globalThis.fetch = async () => { throw new Error('offline'); };
   const offline = await update.loadSettings(true);
-  assert.equal(offline.quickRepliesMode, 'tool', 'an offline Host keeps the cached settings');
+  assert.equal(offline.quickReplies, true, 'an offline Host keeps the cached settings');
 
   globalThis.fetch = savedFetch;
   globalThis.localStorage.getItem = savedGetItem;
@@ -2634,7 +2631,7 @@ function fakeJsonRequest(url, payload) {
 }
 
 // The quick-replies switch route: the Client POSTs set-enabled when the
-// settings toggle changes, and GET (without sessionId) reads it back.
+// settings toggle changes, and GET reads it back.
 const enabledGet = fakeResponse();
 await host.__test.handle({
   method: 'GET',
@@ -2643,13 +2640,12 @@ await host.__test.handle({
   socket: { remoteAddress: '127.0.0.1' },
 }, enabledGet);
 assert.equal(JSON.parse(enabledGet.body).enabled, host.__test.getQuickRepliesEnabled());
-assert.equal(JSON.parse(enabledGet.body).mode, host.__test.getQuickRepliesMode());
 const enabledOff = fakeResponse();
 await host.__test.handle(
   fakeJsonRequest('/dsh-powerup/api/quick-replies', { action: 'set-enabled', enabled: false }),
   enabledOff,
 );
-assert.deepEqual(JSON.parse(enabledOff.body), { ok: true, enabled: false, mode: host.__test.getQuickRepliesMode() });
+assert.deepEqual(JSON.parse(enabledOff.body), { ok: true, enabled: false });
 assert.equal(host.__test.getQuickRepliesEnabled(), false);
 const enabledBack = fakeResponse();
 await host.__test.handle(
@@ -2657,22 +2653,14 @@ await host.__test.handle(
   enabledBack,
 );
 assert.equal(JSON.parse(enabledBack.body).enabled, true);
-// The mode route swaps which prompt section the Host registers: tool mode
-// registers the tool + tool prompt, text mode the fenced-block prompt.
-const modeText = fakeResponse();
+// The retired mode action is rejected instead of silently accepted.
+const modeGone = fakeResponse();
 await host.__test.handle(
   fakeJsonRequest('/dsh-powerup/api/quick-replies', { action: 'set-mode', mode: 'text' }),
-  modeText,
+  modeGone,
 );
-assert.deepEqual(JSON.parse(modeText.body), { ok: true, enabled: true, mode: 'text' });
-assert.equal(host.__test.getQuickRepliesMode(), 'text');
-const modeTool = fakeResponse();
-await host.__test.handle(
-  fakeJsonRequest('/dsh-powerup/api/quick-replies', { action: 'set-mode', mode: 'tool' }),
-  modeTool,
-);
-assert.equal(JSON.parse(modeTool.body).mode, 'tool');
-assert.equal(host.__test.getQuickRepliesMode(), 'tool');
+assert.equal(modeGone.status, 400, 'the retired trigger-mode action is refused');
+assert.equal(JSON.parse(modeGone.body).ok, false);
 
 // The shared settings document: one file the desktop app and every browser
 // read, so a switch flipped in one place is not lost in another. The route is
@@ -2691,20 +2679,21 @@ assert.equal(host.__test.getQuickRepliesMode(), 'tool');
     const freshBody = JSON.parse(fresh.body);
     assert.equal(freshBody.ok, true);
     assert.equal(freshBody.stored, false, 'a fresh profile reports nothing stored, so a client knows to seed it');
-    assert.equal(freshBody.settings.quickRepliesMode, 'tool', 'the defaults come back complete');
+    assert.equal(freshBody.settings.quickReplies, true, 'the defaults come back complete');
+    assert.equal('quickRepliesMode' in freshBody.settings, false, 'the retired trigger mode is gone from the document');
 
     const saved = fakeResponse();
     await host.__test.handle(
-      fakeJsonRequest('/dsh-powerup/api/settings', { settings: { quickRepliesMode: 'text', dualSend: true } }),
+      fakeJsonRequest('/dsh-powerup/api/settings', { settings: { quickReplies: false, dualSend: true } }),
       saved,
     );
     assert.equal(saved.status, 200);
     const savedBody = JSON.parse(saved.body);
     assert.equal(savedBody.ok, true);
-    assert.equal(savedBody.settings.quickRepliesMode, 'text');
+    assert.equal(savedBody.settings.quickReplies, false);
     assert.equal(savedBody.settings.dualSend, true);
     // The Host keeps its own quick-reply registration in step with the document.
-    assert.equal(host.__test.getQuickRepliesMode(), 'text', 'the Host follows the stored mode');
+    assert.equal(host.__test.getQuickRepliesEnabled(), false, 'the Host follows the stored switch');
 
     // Another browser (or a restart) reads the same values back.
     const reread = fakeResponse();
@@ -2714,9 +2703,9 @@ assert.equal(host.__test.getQuickRepliesMode(), 'tool');
     }, reread);
     const rereadBody = JSON.parse(reread.body);
     assert.equal(rereadBody.stored, true);
-    assert.equal(rereadBody.settings.quickRepliesMode, 'text', 'the mode survives a fresh read');
+    assert.equal(rereadBody.settings.quickReplies, false, 'the switch survives a fresh read');
     assert.equal(rereadBody.settings.dualSend, true);
-    assert.equal(rereadBody.settings.quickReplies, true, 'a patch merges instead of replacing');
+    assert.equal(rereadBody.settings.taskProgress, true, 'a patch merges instead of replacing');
     assert.ok(existsSync(path.join(home, 'dsh-powerup', 'settings.json')), 'the document lives in the central store');
 
     const wrongMethod = fakeResponse();
@@ -2726,12 +2715,12 @@ assert.equal(host.__test.getQuickRepliesMode(), 'tool');
     }, wrongMethod);
     assert.equal(wrongMethod.status, 405, 'only GET and POST are accepted');
 
-    // Restore the Host's in-memory mode so later assertions see the default.
+    // Restore the Host's in-memory switch so later assertions see the default.
     await host.__test.handle(
-      fakeJsonRequest('/dsh-powerup/api/settings', { quickRepliesMode: 'tool' }),
+      fakeJsonRequest('/dsh-powerup/api/settings', { quickReplies: true }),
       fakeResponse(),
     );
-    assert.equal(host.__test.getQuickRepliesMode(), 'tool');
+    assert.equal(host.__test.getQuickRepliesEnabled(), true);
   } finally {
     if (savedHome === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = savedHome;

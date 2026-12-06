@@ -217,29 +217,6 @@
           }),
         );
 
-        /**
-         * A sub-row with a small segmented control instead of a switch, for
-         * options with a handful of named modes.
-         * opts: { key, value, label, hint, options: [{ value, label }] }
-         */
-        const segmentedRow = (key, value, label, hint, options) => h('div', { key, className: 'dsh-powerup-setting' },
-          h('div', { className: 'dsh-powerup-setting-copy' },
-            h('span', { className: 'dsh-powerup-setting-label' }, label),
-            h('span', { className: 'dsh-powerup-setting-hint' }, hint),
-          ),
-          h('div', {
-            className: 'dsh-powerup-segment',
-            role: 'group',
-            'aria-label': label,
-          }, options.map((option) => h('button', {
-            key: option.value,
-            type: 'button',
-            className: 'dsh-powerup-segment-option' + (option.value === value ? ' on' : ''),
-            'aria-pressed': option.value === value ? 'true' : 'false',
-            onClick: () => setSettings({ [key]: option.value }),
-          }, option.label))),
-        );
-
         const actionsDetail = h('div', { className: 'dsh-powerup-card-detail' },
           h('h3', { className: 'dsh-powerup-section-title' }, t('page.actions')),
           h('ul', { className: 'dsh-powerup-actions' },
@@ -324,18 +301,6 @@
           featureCard('quickReplies', TagIcon, 'page.quickRepliesTitle', 'page.quickRepliesBrief', {
             howKey: 'page.quickRepliesHow',
             descKey: 'page.quickRepliesDesc',
-            detail: h('div', { className: 'dsh-powerup-card-detail' },
-              segmentedRow(
-                'quickRepliesMode',
-                settings.quickRepliesMode === 'text' ? 'text' : 'tool',
-                t('page.quickRepliesMode'),
-                t(settings.quickRepliesMode === 'text' ? 'page.quickRepliesModeTextHint' : 'page.quickRepliesModeToolHint'),
-                [
-                  { value: 'tool', label: t('page.quickRepliesModeTool') },
-                  { value: 'text', label: t('page.quickRepliesModeText') },
-                ],
-              ),
-            ),
           }),
           featureCard('taskProgress', ProgressIcon, 'page.taskProgressTitle', 'page.taskProgressBrief', {
             howKey: 'page.taskProgressHow',

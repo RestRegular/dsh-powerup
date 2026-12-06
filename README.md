@@ -122,28 +122,7 @@ can open a step in a session it never had to locate on disk.
 
 ### Quick replies
 
-Options can be published in either of two ways, chosen by the **触发方式**
-(trigger) sub-option on the feature card. The rest of the behaviour — where the
-buttons appear, what a tap does, when they clear — is identical in both modes.
-
-**工具触发 (tool call, the default).** The Agent calls the
-**`powerup_quick_replies`** tool to publish a short list of tappable options for
-the current session:
-
-```json
-{ "options": [
-  { "label": "继续", "message": "请继续完成剩下的步骤" },
-  { "label": "换个方案", "message": "换一个方案试试" }
-] }
-```
-
-Each entry has a `label` (the short button text) and a `message` (the full text
-sent when it is tapped). A short instruction for this tool is injected into the
-system prompt, so the Agent knows when and how to offer options without extra
-setup.
-
-**文本解析 (text parsing).** The Agent writes the same options as a fenced block
-at the end of its reply instead of calling a tool:
+The Agent writes its options as a fenced block at the end of the reply:
 
 ````text
 ```powerup-replies
@@ -153,12 +132,13 @@ at the end of its reply instead of calling a tool:
 ```
 ````
 
-The plugin parses the block out of the rendered reply, hides it so the raw
-format never shows in the transcript, and renders the options as the same
-buttons. `::` also accepts `：：` and `=>` as the separator. This mode suits
-models or setups where tool calls are unavailable or where the Agent should
-answer in one shot; it needs no tool registration, only an injected instruction
-describing the format.
+Each line is `label :: message`: the short button text, then the full text sent
+when it is tapped. `::` also accepts `：：` and `=>` as the separator. The plugin
+parses the block out of the rendered reply, hides it so the raw format never
+shows in the transcript, and renders the options as buttons. A system-prompt
+section documents the format, so the Agent knows when and how to offer options
+without extra setup — no tool call is involved, which also suits setups where
+tool calls are unavailable or where the Agent should answer in one shot.
 
 - **Where they appear.** Up to 8 options render as stacked buttons directly
   above the copy / like / dislike / branch actions of the **last assistant
@@ -174,22 +154,14 @@ describing the format.
   retires them like any other message.
 - **When they clear.** The options disappear as soon as the user sends *any*
   message — tapping an option, pressing Enter in the composer, or clicking the
-  host's Send button. The Agent can also pass an empty `options` array to clear
-  them immediately, without waiting for a message.
-- **Scoped and safe.** Options are keyed by session id, so one conversation's
-  buttons never leak into another. A version guard prevents a stale clear from
-  erasing a newer set of options.
+  host's Send button.
+- **Scoped and safe.** The options live in the reply itself and are read out of
+  the active session's transcript, so one conversation's buttons never leak into
+  another, and nothing can go stale on disk.
 - **Toggle.** The **Quick reply options** switch on the 能力增强 page controls
-  both halves: turning it off removes the tool from the Agent and withdraws the
-  injected system-prompt section; turning it back on restores both. The switch
-  is kept in sync between the browser and the Host and persists across restarts.
-- **Mode.** The **触发方式** selector under the card's More fold switches between
-  the two modes. They are mutually exclusive at the Host: tool mode registers the
-  tool plus its prompt section, text mode registers only the text-format prompt
-  section. The choice persists across restarts, and it is part of the shared
-  settings document — so a mode chosen in the desktop app is the mode a browser
-  shows, instead of the browser pushing its own default back to the Host on
-  load.
+  the feature: turning it off withdraws the injected system-prompt section and
+  stops the reply scan; turning it back on restores both. The switch is kept in
+  sync between the browser and the Host and persists across restarts.
 
 ### Sidebar launcher
 
@@ -267,15 +239,17 @@ entries other plugins add) become an icon grid instead of a one-per-row list:
   rail there are no labels to stack, so the launcher steps aside and the host's
   rail rendering takes over untouched.
 - **Right-click the launcher for its action menu.** Right-clicking anywhere in
-  the grid opens a small action menu at the pointer: **Open Power-Up settings**
-  (`layout.selectPanel('powerup')`) and **Reset launcher layout** (clears the
-  stored order and folders, restoring host order). The menu is a plain DOM
-  node appended to `<body>` — the launcher cannot render React — so it carries
-  its own stylesheet, positions itself with a viewport clamp, and closes on
-  outside pointer-down, `Escape`, resize or scroll. Optional sub-features
-  contribute extra entries through the shared `launcherMenuEntries` registry,
-  which is how the opt-in **Install plugin** entry joins the same menu. Text
-  fields are exempt, so renaming a folder keeps the browser's own menu.
+  the grid opens a small action menu at the pointer with **Open Power-Up
+  settings** (`layout.selectPanel('powerup')`). The menu is a plain DOM node
+  appended to `<body>` — the launcher cannot render React — so it carries its
+  own stylesheet, positions itself with a viewport clamp, and closes on outside
+  pointer-down, `Escape`, resize or scroll. Optional sub-features contribute
+  extra entries through the shared `launcherMenuEntries` registry, which is how
+  the opt-in **Install plugin** entry joins the same menu: right-clicking a
+  specific tile makes that entry open *that* plugin's install card — the same
+  per-plugin dialog the plugin card's install icon opens — instead of a generic
+  spec field. Text fields are exempt, so renaming a folder keeps the browser's
+  own menu.
 - The grid can be switched off on the 能力增强 page; order and folders survive
   the switch and are kept in `localStorage`.
 
@@ -623,21 +597,18 @@ menus are left to the host, and an empty draft keeps the host's retry behavior.
 
 ### Quick replies implementation notes
 
-The Agent publishes options through a Host tool; the browser only renders them.
-`powerup_quick_replies` writes a bounded, session-keyed record to
-`~/.dsh/dsh-powerup/quick-replies.json` (at most 8 options) and derives the
-calling session from `exec.agent.id`. A short how-to section is registered with
-`ctx.systemPrompt.section` so the tool is discoverable without a setup step.
+There is no Host tool and no stored state: the options live in the reply text.
+The Host owns exactly one thing — a `ctx.systemPrompt.section`
+(`dsh-powerup:quick-replies`) documenting the `powerup-replies` fence — so the
+feature is discoverable without a setup step and costs nothing when disabled.
 
-On the Client side, a `conversation.input.right` contribution polls the
-`/dsh-powerup/api/quick-replies` route and portals a mount node into the host's
-last `[data-turn-tail]` — the container around the assistant message's
-`IconActions` row — inserted before its first child so the options sit above
-the copy/like buttons. The mount re-elects the tail as new turns arrive. A
+On the Client side, a `conversation.input.right` contribution portals a mount
+node into the host's last `[data-turn-tail]` — the container around the assistant
+message's `IconActions` row — inserted before its first child so the options sit
+above the copy/like buttons. The mount re-elects the tail as new turns arrive. A
 capture-phase click listener on the host Send button and a capture-phase keydown
-listener on Enter clear the options through the Host (version-guarded), so any
-user message retires them; tapping an option sends it via `session.prompt` and
-clears them the same way.
+listener on Enter retire the options, so any user message clears them; tapping an
+option sends it via `session.prompt` and clears them the same way.
 
 The insert button only fills the composer: it uses the slot's `inputActions`
 (`captureInsertion` + `insertText`, the same revision-guarded path the prompt
@@ -646,14 +617,9 @@ the host exposes no insertion face. It persists the draft and focuses the
 composer, shows the shared "inserted" toast, and deliberately skips both
 `session.prompt` and the version-guarded clear so the options remain.
 
-Text mode swaps both halves. The Host registers only the format instruction
-(`dsh-powerup:quick-replies-text`) and drops the tool registration, so the two
-modes never coexist; the mode lives in the shared settings document
-(`~/.dsh/dsh-powerup/settings.json`) next to the enabled flag, so it is the same
-in every browser instead of being whatever the last page load happened to hold.
-The Client then stops polling the Host store and instead scans the transcript on
-a 400 ms timer: it walks `[data-chat-flow-kind="assistant-step"]` rows of the
-active session, reads the text of each `.md-code-block` body
+The Client scans the transcript on a 400 ms timer: it walks
+`[data-chat-flow-kind="assistant-step"]` rows of the active session, reads the
+text of each `.md-code-block` body
 (`[data-code-block-content]` — the rendered banner replaces an unknown fence
 language with a generic label, so the language is not recoverable from the DOM),
 and treats a block as the sentinel when it carries the `@quick-replies` marker
@@ -669,10 +635,10 @@ streaming are skipped until the reply settles, which avoids hiding a half-writte
 fence.
 
 Disabling the feature is a real teardown, not just visual hiding: the Client
-POSTs the switch to the Host, whose controller unregisters the tool and disposes
-the prompt section together; re-enabling re-registers both. The effects follow
-the host's `ctx.effect` contract (registration in the effect body, disposal
-returned as the cleanup), so a toggle cannot leave stale registrations behind.
+POSTs the switch to the Host, whose controller disposes the prompt section;
+re-enabling re-registers it. The effect follows the host's `ctx.effect` contract
+(registration in the effect body, disposal returned as the cleanup), so a toggle
+cannot leave a stale registration behind.
 
 ## Development
 

@@ -188,12 +188,7 @@
           'page.dualSendHow': '启用后输入框里会出现两个按钮，鼠标悬停可看到各自说明；输入文字后按 Enter 排队发送，按 Ctrl+Shift+Enter 立即插话发送。',
           'page.quickRepliesTitle': '快捷回复选项',
           'page.quickRepliesDesc': '允许 Agent 在回复后提供一组带文本的按钮选项。点击选项会立即把对应文本作为新消息发送，用户发出任意新消息（包括点击选项）后，这些选项会自动移除。每个选项右侧还有一个「填入输入框」按钮：只把文本写进输入框、不发送，便于先修改再发出，此时选项会保留。',
-          'page.quickRepliesHow': 'Agent 通过 powerup_quick_replies 工具发布选项；选项竖向排列在最后一条助手消息的复制/点赞按钮上方。点选项本体直接发送，点右侧小按钮只填入输入框，可继续编辑后自行发送。',
-          'page.quickRepliesMode': '触发方式',
-          'page.quickRepliesModeTool': '工具触发',
-          'page.quickRepliesModeText': '文本解析',
-          'page.quickRepliesModeToolHint': 'Agent 调用 powerup_quick_replies 工具发布选项（当前模式）。',
-          'page.quickRepliesModeTextHint': 'Agent 在回复末尾写入一段 powerup-replies 代码块，插件解析出来并隐藏原文，只显示选项按钮。',
+          'page.quickRepliesHow': 'Agent 在回复末尾写入一段 powerup-replies 代码块，插件把原文隐藏、只显示按钮；选项竖向排列在最后一条助手消息的复制/点赞按钮上方。点选项本体直接发送，点右侧小按钮只填入输入框，可继续编辑后自行发送。',
           'quickReplies.title': '快捷回复',
           'quickReplies.hint': '选择一个选项快速发送',
           'quickReplies.insert': '填入输入框（不发送）',
@@ -229,18 +224,15 @@
           'launcher.groupDefault': '分组',
           'launcher.menuTitle': '启动器操作',
           'launcher.menuInstall': '安装插件',
-          'launcher.menuInstallHint': '打开插件安装面板',
-          'launcher.menuInstallUnavailable': '插件安装面板尚未加载，请先打开插件页面一次',
+          'launcher.menuInstallHint': '打开这个插件的安装卡片',
+          'launcher.menuInstallUnavailable': '插件安装卡片尚未加载，请先打开插件页面一次',
           'launcher.contextMenuLabel': '右键操作菜单',
-          'launcher.contextMenuHint': '右键侧边栏启动器打开操作菜单（含「打开能力增强」与「重置布局」）',
-          'launcher.menuInstallLabel': '菜单加「安装插件」入口',
-          'launcher.menuInstallEntryHint': '在操作菜单中加入插件安装面板入口，需先启用右键操作菜单',
+          'launcher.contextMenuHint': '右键侧边栏启动器打开操作菜单（含「打开能力增强」）',
+          'launcher.menuInstallLabel': '菜单项：安装插件',
+          'launcher.menuInstallEntryHint': '右键某个启动器图标时，菜单里的「安装插件」直接打开这个插件的安装卡片；需先启用右键操作菜单',
           'launcher.menuSettings': '打开能力增强',
           'launcher.menuSettingsHint': '打开「能力增强」设置页面',
           'launcher.menuSettingsUnavailable': '布局服务尚未就绪，请稍后重试',
-          'launcher.menuReset': '重置启动器布局',
-          'launcher.menuResetHint': '清空自定义排序与分组，恢复宿主默认顺序',
-          'launcher.menuResetDone': '启动器布局已重置',
           'launcher.count': '{count} 个面板',
           'launcher.renameHint': '点击重命名',
           'launcher.dissolve': '解散分组',
@@ -686,18 +678,15 @@
           'launcher.groupDefault': 'Group',
           'launcher.menuTitle': 'Launcher actions',
           'launcher.menuInstall': 'Install plugin',
-          'launcher.menuInstallHint': 'Open the plugin install panel',
-          'launcher.menuInstallUnavailable': 'The install panel is not loaded yet; open the Plugins page once first',
+          'launcher.menuInstallHint': 'Open this plugin\'s install card',
+          'launcher.menuInstallUnavailable': 'The install card is not loaded yet; open the Plugins page once first',
           'launcher.contextMenuLabel': 'Right-click action menu',
-          'launcher.contextMenuHint': 'Right-click the sidebar launcher to open its action menu (Open 能力增强 / Reset layout)',
-          'launcher.menuInstallLabel': 'Add an "Install plugin" entry',
-          'launcher.menuInstallEntryHint': 'Adds the plugin install panel to the action menu; requires the right-click action menu',
+          'launcher.contextMenuHint': 'Right-click the sidebar launcher to open its action menu (Open 能力增强)',
+          'launcher.menuInstallLabel': 'Menu item: install plugin',
+          'launcher.menuInstallEntryHint': 'Right-clicking a launcher icon opens that plugin\'s install card from the menu entry; requires the right-click action menu',
           'launcher.menuSettings': 'Open Power-Up settings',
           'launcher.menuSettingsHint': 'Open the 能力增强 settings page',
           'launcher.menuSettingsUnavailable': 'The layout service is not ready yet; try again in a moment',
-          'launcher.menuReset': 'Reset launcher layout',
-          'launcher.menuResetHint': 'Clear custom order and folders, restoring host order',
-          'launcher.menuResetDone': 'Launcher layout reset',
           'launcher.count': '{count} panels',
           'launcher.renameHint': 'Click to rename',
           'launcher.dissolve': 'Ungroup',
@@ -896,12 +885,7 @@
           'page.taskProgressCooldownHint': 'Minimum gap between refreshes to avoid accidental clicks; 0 disables the limit.',
           'page.quickRepliesTitle': 'Quick reply options',
           'page.quickRepliesDesc': 'Let the Agent offer a short list of text buttons after its reply. Tapping one sends its text as a new message immediately; the options are removed automatically once the user sends any message (including tapping an option). Each option also has an insert button that only writes its text into the composer — nothing is sent, so the options stay until you send something.',
-          'page.quickRepliesHow': 'The Agent publishes options through the powerup_quick_replies tool; they stack vertically above the copy/like buttons of the last assistant message. Tap the option itself to send it, or the small button beside it to fill the composer and edit first.',
-          'page.quickRepliesMode': 'Trigger',
-          'page.quickRepliesModeTool': 'Tool call',
-          'page.quickRepliesModeText': 'Text parsing',
-          'page.quickRepliesModeToolHint': 'The Agent calls the powerup_quick_replies tool to publish options (the original behaviour).',
-          'page.quickRepliesModeTextHint': 'The Agent appends a powerup-replies code block to its reply; the plugin parses it out, hides the raw text and shows the buttons.',
+          'page.quickRepliesHow': 'The Agent appends a powerup-replies code block to its reply; the plugin hides the raw text and shows only the buttons, stacked vertically above the copy/like buttons of the last assistant message. Tap the option itself to send it, or the small button beside it to fill the composer and edit first.',
           'quickReplies.title': 'Quick replies',
           'quickReplies.hint': 'Pick an option to send it right away',
           'quickReplies.insert': 'Insert into the composer (does not send)',
@@ -1102,7 +1086,6 @@
         taskProgress: true,
         taskProgressCooldown: 5,
         quickReplies: true,
-        quickRepliesMode: 'tool',
         directAsk: true,
         directAskAutoTitle: false,
         directAskHistoryLimit: 30,
@@ -1161,8 +1144,6 @@
             return Number.isFinite(value) && value >= 0 ? Math.min(300, Math.max(0, Math.floor(value))) : DEFAULT_SETTINGS.taskProgressCooldown;
           })(),
           quickReplies: raw.quickReplies !== false,
-          // 'tool' = the Agent calls the tool; 'text' = it appends a fenced block.
-          quickRepliesMode: raw.quickRepliesMode === 'text' ? 'text' : 'tool',
           directAsk: raw.directAsk !== false,
           directAskAutoTitle: raw.directAskAutoTitle === true,
           directAskHistoryLimit: clampAskSetting('directAskHistoryLimit', raw.directAskHistoryLimit),
@@ -1309,9 +1290,6 @@
         if (Object.prototype.hasOwnProperty.call(patch, 'quickReplies')) {
           syncQuickRepliesEnabled(settingsValue.quickReplies);
         }
-        if (Object.prototype.hasOwnProperty.call(patch, 'quickRepliesMode')) {
-          syncQuickRepliesMode(settingsValue.quickRepliesMode);
-        }
       }
 
       function subscribeSettings(listener) {
@@ -1339,7 +1317,6 @@
           settingsHiddenAt = 0;
           void loadSettings(true).then(() => {
             syncQuickRepliesEnabled(settingsValue.quickReplies);
-            syncQuickRepliesMode(settingsValue.quickRepliesMode);
           });
         };
         document.addEventListener('visibilitychange', onVisibility);
@@ -1725,8 +1702,9 @@
       /**
        * Bridge to the PluginUpdateOverlay's install dialog. The launcher is
        * plain DOM and cannot render React, so the overlay publishes its
-       * "install a new plugin" opener here while it is mounted; the launcher
-       * action menu calls it for its 插件安装 entry.
+       * per-plugin install opener here while it is mounted; the launcher action
+       * menu calls it with the tile it was opened on, so the card is already
+       * scoped to that plugin.
        */
       const launcherInstallBridge = { open: null };
       /**
@@ -2552,9 +2530,11 @@
          * contributed (via the registry Map and the `menuEntries` hook).
          * Built-ins mean the menu is never empty, so right-click always does
          * something instead of silently doing nothing.
+         * @param {object | null} target the tile or button the menu was opened
+         *   on, so an entry can act on that specific tile instead of a default
          * @returns {Array<object>} normalized entry records
          */
-        function currentMenuEntries() {
+        function currentMenuEntries(target = null) {
           const collected = [];
           const push = (entry) => {
             if (entry === null || typeof entry !== 'object') return;
@@ -2568,7 +2548,7 @@
             for (const entry of menuRegistry.values()) push(entry);
           }
           try {
-            const extra = menuEntries();
+            const extra = menuEntries(target);
             if (Array.isArray(extra)) for (const entry of extra) push(entry);
           } catch (error) {
             warn('launcher menu entries failed:', error);
@@ -2587,19 +2567,14 @@
                 if (openSettings() !== true) toastMessage(t('launcher.menuSettingsUnavailable'));
               },
             },
-            {
-              id: 'reset-layout',
-              label: t('launcher.menuReset'),
-              hint: t('launcher.menuResetHint'),
-              run: () => {
-                resetLauncherLayout();
-                toastMessage(t('launcher.menuResetDone'));
-              },
-            },
           ];
         }
 
-        /** Forget the saved order/folders and re-apply host order. */
+        /**
+         * Forget the saved order/folders and re-apply host order. No longer a
+         * menu entry (the layout is reset by re-pinning instead); kept for the
+         * debug surface and for hosts that want to script it.
+         */
         function resetLauncherLayout() {
           state = { order: [], groups: {} };
           pendingLoad = false;
@@ -2612,10 +2587,16 @@
           sync();
         }
 
-        /** Open the launcher action menu at a pointer position. */
-        function openActionMenu(x, y) {
+        /**
+         * Open the launcher action menu at a pointer position.
+         * @param {number} x viewport x
+         * @param {number} y viewport y
+         * @param {object | null} target the tile descriptor the menu was opened
+         *   on, so an entry can act on that specific tile
+         */
+        function openActionMenu(x, y, target = null) {
           if (!hasDocument()) return;
-          const entries = currentMenuEntries();
+          const entries = currentMenuEntries(target);
           if (entries.length === 0) return;
           closeActionMenu();
           const element = document.createElement('div');
@@ -2693,7 +2674,9 @@
           if (typeof target.closest === 'function' && target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]') !== null) return;
           event.preventDefault();
           event.stopPropagation();
-          openActionMenu(event.clientX, event.clientY);
+          /* Which tile was right-clicked decides what the menu's entries act
+             on: the install entry opens that plugin's own install card. */
+          openActionMenu(event.clientX, event.clientY, describeTile(event.target));
         }
 
         function positionPopup() {
@@ -3571,7 +3554,7 @@
             return true;
           },
           menuEnabled: () => getSettings().launcher !== false && getSettings().launcherContextMenu === true,
-          menuEntries: () => {
+          menuEntries: (target) => {
             const entries = [];
             if (getSettings().launcher !== false && getSettings().launcherContextMenu === true && getSettings().launcherMenuInstall === true) {
               entries.push({
@@ -3579,7 +3562,9 @@
                 label: translateCurrent('launcher.menuInstall'),
                 hint: translateCurrent('launcher.menuInstallHint'),
                 run: () => {
-                  if (launcherInstallBridge.open !== null) launcherInstallBridge.open();
+                  /* The tile the menu was opened on names the plugin, so the
+                     install card opens already scoped to it. */
+                  if (launcherInstallBridge.open !== null) launcherInstallBridge.open(target ?? null);
                   else toastMessage(translateCurrent('launcher.menuInstallUnavailable'));
                 },
               });
@@ -4787,11 +4772,6 @@ nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid]:hover [cl
 .dsh-powerup-setting-label{color:var(--dsw-alias-label-primary);font-size:12.5px;line-height:18px}
 .dsh-powerup-setting-hint{color:var(--dsw-alias-label-tertiary);font-size:10.5px;line-height:15px}
 .dsh-powerup-setting .dsh-powerup-switch{margin-left:auto}
-.dsh-powerup-segment{flex:none;display:inline-flex;align-items:center;gap:2px;margin-left:auto;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-3)}
-.dsh-powerup-segment-option{padding:3px 9px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;line-height:17px;cursor:pointer;white-space:nowrap}
-.dsh-powerup-segment-option:hover{color:var(--dsw-alias-label-primary)}
-.dsh-powerup-segment-option:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
-.dsh-powerup-segment-option.on{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 1px 2px rgba(15,23,42,.14)}
 .dsh-powerup-number-input{flex:none;width:64px;height:28px;margin-left:auto;padding:0 8px;border:.5px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;text-align:center}
 .dsh-powerup-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0;padding:0;list-style:none}
 .dsh-powerup-action{display:flex;align-items:flex-start;gap:8px;min-width:0;padding:7px 8px;border-radius:8px}
@@ -8646,6 +8626,43 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           }
         }, [loadVersions, manager, patch]);
 
+        /**
+         * Open the install card for the launcher tile the menu was opened on.
+         * A tile carries the panel's label and slot id, not its npm package
+         * name, so the bundle list is matched in order: package name, panel id
+         * against the package's last segment, then the display title in every
+         * language. With no tile — or no match — fall back to the spec-entry
+         * dialog, which still lets the user type the name.
+         * @param {{ label?: string, key?: string } | null} target
+         */
+        const openInstallForTile = useCallback(async (target) => {
+          const label = typeof target?.label === 'string' ? target.label.trim() : '';
+          const key = typeof target?.key === 'string' ? target.key.trim() : '';
+          if (label === '' && key === '') {
+            openInstallNew();
+            return;
+          }
+          try {
+            const bundles = await manager.listBundles();
+            const list = bundles.ok ? (bundles.value ?? []) : [];
+            const match = list.find((pkg) => pkg?.name === label)
+              ?? (key === '' ? undefined : list.find((pkg) => String(pkg?.name ?? '').split('/').pop() === key))
+              ?? list.find((pkg) => packageDisplayTitle(pkg) === label)
+              ?? list.find((pkg) => {
+                const title = pkg?.meta?.title;
+                if (title === null || typeof title !== 'object') return false;
+                return Object.values(title).some((value) => value === label);
+              });
+            if (match !== undefined) {
+              await openFor(match.name);
+              return;
+            }
+          } catch {
+            /* Fall through to the spec-entry dialog. */
+          }
+          openInstallNew();
+        }, [manager, openFor, openInstallNew]);
+
         // Inject an update button into every third-party installed card. The
         // built-in page owns these nodes, so re-assert after React renders and
         // remove our own buttons on unload. Open through a ref to keep the
@@ -9174,10 +9191,12 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         // confirmation dialog, one capability read and one set of copy.
         const openInstallNewRef = useRef(openInstallNew);
         openInstallNewRef.current = openInstallNew;
+        const openInstallForTileRef = useRef(openInstallForTile);
+        openInstallForTileRef.current = openInstallForTile;
         useEffect(() => {
           restartPromptBridge.open = () => openAppActionRef.current('restart');
           closePromptBridge.open = () => openAppActionRef.current('close');
-          launcherInstallBridge.open = () => openInstallNewRef.current();
+          launcherInstallBridge.open = (target) => { void openInstallForTileRef.current(target ?? null); };
           return () => {
             if (restartPromptBridge.open !== null) restartPromptBridge.open = null;
             if (closePromptBridge.open !== null) closePromptBridge.open = null;
@@ -9799,7 +9818,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             : null,
         );
       }
-
       function buildRowItems(row, snapshot, t, sessionId, ctx, notify) {
         const text = rowText(row);
         const forkSeq = resolveForkSeq(row, snapshot);
@@ -11489,14 +11507,10 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       // Quick replies: tappable message options published by the Agent.
       // ------------------------------------------------------------------
       const QUICK_REPLIES_API = '/dsh-powerup/api/quick-replies';
-      /** Last state per session, so options survive a component remount. */
-      const quickRepliesCache = new Map();
       /** Last flag pushed to the Host, so we only POST on a real change. */
       let hostQuickRepliesEnabled = null;
-      /** Last mode pushed to the Host, same reason. */
-      let hostQuickRepliesMode = null;
 
-      /** Mirror the settings toggle to the Host so it can add/remove the tool and prompt section. */
+      /** Mirror the settings toggle to the Host so it can add/remove the prompt section. */
       function syncQuickRepliesEnabled(enabled) {
         const value = enabled !== false;
         if (hostQuickRepliesEnabled === value) return;
@@ -11508,41 +11522,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         }).catch(() => {
           hostQuickRepliesEnabled = null; // allow a retry after a transient failure
         });
-      }
-
-      /**
-       * Mirror the mode selector to the Host. In `tool` mode the Host registers
-       * the `powerup_quick_replies` tool; in `text` mode it registers the prompt
-       * section that documents the fenced block instead.
-       */
-      function syncQuickRepliesMode(mode) {
-        const value = mode === 'text' ? 'text' : 'tool';
-        if (hostQuickRepliesMode === value) return;
-        hostQuickRepliesMode = value;
-        void fetch(QUICK_REPLIES_API, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ action: 'set-mode', mode: value }),
-        }).catch(() => {
-          hostQuickRepliesMode = null; // allow a retry after a transient failure
-        });
-      }
-
-      async function quickRepliesRequest(sessionId, action, extra = {}) {
-        const url = action === 'get'
-          ? `${QUICK_REPLIES_API}?sessionId=${encodeURIComponent(sessionId)}`
-          : QUICK_REPLIES_API;
-        const init = action === 'get'
-          ? {}
-          : {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ sessionId, ...extra }),
-          };
-        const response = await fetch(url, init);
-        const body = await response.json();
-        if (!body?.ok) throw new Error(body?.error ?? `HTTP ${response.status}`);
-        return body;
       }
 
       /**
@@ -11561,15 +11540,12 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       }
 
       /**
-       * Render the Agent-published reply options as pill buttons directly above
-       * the composer card. Any user message (host send button, Enter, or one of
-       * these buttons) clears them through the Host route.
+       * Render the reply options the Agent wrote into its message as pill
+       * buttons above the copy/like row. Any user message (host send button,
+       * Enter, or one of these buttons) retires them.
        */
       function QuickReplies({ sessionId, inputActions, useInput, ctx, t: translate }) {
         const settings = useSettings();
-        // 'tool' = the Agent calls the Host tool; 'text' = it appends a fenced
-        // `powerup-replies` block that we parse out of the rendered reply.
-        const mode = settings.quickRepliesMode === 'text' ? 'text' : 'tool';
         const ownerId = quickOwnerId(sessionId);
         const ownerRef = useRef(ownerId);
         ownerRef.current = ownerId;
@@ -11579,16 +11555,9 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         const draft = typeof useInput === 'function' ? useInput((value) => value?.draft) : '';
         const draftRef = useRef('');
         draftRef.current = typeof draft === 'string' ? draft : '';
-        const cached = ownerId !== '' ? quickRepliesCache.get(ownerId) : undefined;
-        const [state, setState] = useState(() => ({
-          options: cached?.options ?? [],
-          version: cached?.version ?? '',
-        }));
+        const [state, setState] = useState(() => ({ options: [], version: '' }));
         const stateRef = useRef(state);
         stateRef.current = state;
-        // Read by callbacks that must not be re-created when the mode changes.
-        const modeRef = useRef(mode);
-        modeRef.current = mode;
 
         const applyState = useCallback((next) => {
           const value = {
@@ -11596,46 +11565,18 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             version: typeof next?.version === 'string' ? next.version : '',
           };
           stateRef.current = value;
-          if (ownerRef.current !== '') quickRepliesCache.set(ownerRef.current, value);
           setState(value);
         }, []);
 
-        // Poll the Host store while a session is active (tool mode only; text
-        // mode reads the options straight out of the rendered reply).
-        useEffect(() => {
-          if (!settings.quickReplies || ownerId === '' || mode !== 'tool') {
-            applyState({ options: [], version: '' });
-            return undefined;
-          }
-          let alive = true;
-          const refresh = async () => {
-            try {
-              const body = await quickRepliesRequest(ownerId, 'get');
-              if (!alive) return;
-              const current = stateRef.current;
-              const same = body.options?.length === current.options?.length
-                && body.version === current.version
-                && (body.options ?? []).every((o, i) => o.label === current.options[i]?.label
-                  && o.message === current.options[i]?.message);
-              if (!same) applyState(body);
-            } catch {
-              /* A transient fetch failure keeps the last known options. */
-            }
-          };
-          void refresh();
-          const timer = window.setInterval(refresh, 700);
-          return () => { alive = false; window.clearInterval(timer); };
-        }, [settings.quickReplies, mode, ownerId, applyState]);
-
-        // Text mode: watch the rendered reply for the sentinel block, hide the
-        // raw block, and publish its options. The block belongs to the last
+        // Watch the rendered reply for the sentinel block, hide the raw block,
+        // and publish its options. The block belongs to the last
         // assistant reply, so a user message retires it (checked in the finder).
         // A block the user already answered (or dismissed) is remembered by its
         // flow key, so a slow re-render cannot resurrect the options.
         const dismissedRef = useRef('');
         useEffect(() => {
-          if (!settings.quickReplies || mode !== 'text' || ownerId === '') {
-            if (mode === 'text') applyState({ options: [], version: '' });
+          if (!settings.quickReplies || ownerId === '') {
+            applyState({ options: [], version: '' });
             return undefined;
           }
           let alive = true;
@@ -11661,7 +11602,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           scan();
           const timer = window.setInterval(scan, 400);
           return () => { alive = false; window.clearInterval(timer); };
-        }, [settings.quickReplies, mode, ownerId, applyState]);
+        }, [settings.quickReplies, ownerId, applyState]);
 
         // Mount a small container inside the last assistant turn-tail, just
         // above its IconActions row (copy / like / branch). The tail is
@@ -11691,21 +11632,16 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           };
         }, [settings.quickReplies, ownerId]);
 
-        /** Clear the current options through the Host, guarded by version. */
+        /**
+         * Retire the current options. They live in the reply DOM, so nothing is
+         * stored on the Host; remembering the dismissed block keeps the scan
+         * from re-adding them before the user's own row has rendered.
+         */
         const clear = useCallback(() => {
-          const id = ownerRef.current;
           const version = stateRef.current.version;
-          if (id === '') return;
+          if (ownerRef.current === '') return;
           applyState({ options: [], version: '' });
-          // Text mode keeps no Host record: the options live in the reply DOM,
-          // and the block stays hidden because a user message retires them.
-          // Remember the dismissed block so the scan cannot re-add it before
-          // the user's own row has rendered.
-          if (modeRef.current === 'text') {
-            dismissedRef.current = version;
-            return;
-          }
-          void quickRepliesRequest(id, 'clear', { action: 'clear', version }).catch(() => {});
+          dismissedRef.current = version;
         }, [applyState]);
 
         // Detect a normal user send: host Send button click, or Enter in the
@@ -12661,29 +12597,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           }),
         );
 
-        /**
-         * A sub-row with a small segmented control instead of a switch, for
-         * options with a handful of named modes.
-         * opts: { key, value, label, hint, options: [{ value, label }] }
-         */
-        const segmentedRow = (key, value, label, hint, options) => h('div', { key, className: 'dsh-powerup-setting' },
-          h('div', { className: 'dsh-powerup-setting-copy' },
-            h('span', { className: 'dsh-powerup-setting-label' }, label),
-            h('span', { className: 'dsh-powerup-setting-hint' }, hint),
-          ),
-          h('div', {
-            className: 'dsh-powerup-segment',
-            role: 'group',
-            'aria-label': label,
-          }, options.map((option) => h('button', {
-            key: option.value,
-            type: 'button',
-            className: 'dsh-powerup-segment-option' + (option.value === value ? ' on' : ''),
-            'aria-pressed': option.value === value ? 'true' : 'false',
-            onClick: () => setSettings({ [key]: option.value }),
-          }, option.label))),
-        );
-
         const actionsDetail = h('div', { className: 'dsh-powerup-card-detail' },
           h('h3', { className: 'dsh-powerup-section-title' }, t('page.actions')),
           h('ul', { className: 'dsh-powerup-actions' },
@@ -12768,18 +12681,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           featureCard('quickReplies', TagIcon, 'page.quickRepliesTitle', 'page.quickRepliesBrief', {
             howKey: 'page.quickRepliesHow',
             descKey: 'page.quickRepliesDesc',
-            detail: h('div', { className: 'dsh-powerup-card-detail' },
-              segmentedRow(
-                'quickRepliesMode',
-                settings.quickRepliesMode === 'text' ? 'text' : 'tool',
-                t('page.quickRepliesMode'),
-                t(settings.quickRepliesMode === 'text' ? 'page.quickRepliesModeTextHint' : 'page.quickRepliesModeToolHint'),
-                [
-                  { value: 'tool', label: t('page.quickRepliesModeTool') },
-                  { value: 'text', label: t('page.quickRepliesModeText') },
-                ],
-              ),
-            ),
           }),
           featureCard('taskProgress', ProgressIcon, 'page.taskProgressTitle', 'page.taskProgressBrief', {
             howKey: 'page.taskProgressHow',
@@ -13961,14 +13862,13 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         } },
         { label: 'dsh-powerup: locale', run: bindLocale },
         { label: 'dsh-powerup: styles', run: installStyles },
-        // Adopt the shared settings document first, then align the Host's tool
-        // and prompt registration with the value that document holds. The cache
+        // Adopt the shared settings document first, then align the Host's
+        // prompt registration with the value that document holds. The cache
         // painted already; this is the authority arriving.
         { label: 'dsh-powerup: settings', run: () => {
           watchSettingsFocus();
           void loadSettings().then(() => {
             syncQuickRepliesEnabled(settingsValue.quickReplies);
-            syncQuickRepliesMode(settingsValue.quickRepliesMode);
           });
         } },
         { label: 'dsh-powerup: launcher', run: installLauncher },
@@ -14186,8 +14086,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           PROGRESS_CSS,
           QUICK_REPLIES_CSS,
           QuickReplies,
-          quickRepliesRequest,
-          syncQuickRepliesMode,
           quickOwnerId,
           findQuickReplyTextBlock,
           isQuickReplyTextBlock,

@@ -2,14 +2,10 @@
       // Quick replies: tappable message options published by the Agent.
       // ------------------------------------------------------------------
       const QUICK_REPLIES_API = '/dsh-powerup/api/quick-replies';
-      /** Last state per session, so options survive a component remount. */
-      const quickRepliesCache = new Map();
       /** Last flag pushed to the Host, so we only POST on a real change. */
       let hostQuickRepliesEnabled = null;
-      /** Last mode pushed to the Host, same reason. */
-      let hostQuickRepliesMode = null;
 
-      /** Mirror the settings toggle to the Host so it can add/remove the tool and prompt section. */
+      /** Mirror the settings toggle to the Host so it can add/remove the prompt section. */
       function syncQuickRepliesEnabled(enabled) {
         const value = enabled !== false;
         if (hostQuickRepliesEnabled === value) return;
@@ -21,41 +17,6 @@
         }).catch(() => {
           hostQuickRepliesEnabled = null; // allow a retry after a transient failure
         });
-      }
-
-      /**
-       * Mirror the mode selector to the Host. In `tool` mode the Host registers
-       * the `powerup_quick_replies` tool; in `text` mode it registers the prompt
-       * section that documents the fenced block instead.
-       */
-      function syncQuickRepliesMode(mode) {
-        const value = mode === 'text' ? 'text' : 'tool';
-        if (hostQuickRepliesMode === value) return;
-        hostQuickRepliesMode = value;
-        void fetch(QUICK_REPLIES_API, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ action: 'set-mode', mode: value }),
-        }).catch(() => {
-          hostQuickRepliesMode = null; // allow a retry after a transient failure
-        });
-      }
-
-      async function quickRepliesRequest(sessionId, action, extra = {}) {
-        const url = action === 'get'
-          ? `${QUICK_REPLIES_API}?sessionId=${encodeURIComponent(sessionId)}`
-          : QUICK_REPLIES_API;
-        const init = action === 'get'
-          ? {}
-          : {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ sessionId, ...extra }),
-          };
-        const response = await fetch(url, init);
-        const body = await response.json();
-        if (!body?.ok) throw new Error(body?.error ?? `HTTP ${response.status}`);
-        return body;
       }
 
       /**
@@ -74,15 +35,12 @@
       }
 
       /**
-       * Render the Agent-published reply options as pill buttons directly above
-       * the composer card. Any user message (host send button, Enter, or one of
-       * these buttons) clears them through the Host route.
+       * Render the reply options the Agent wrote into its message as pill
+       * buttons above the copy/like row. Any user message (host send button,
+       * Enter, or one of these buttons) retires them.
        */
       function QuickReplies({ sessionId, inputActions, useInput, ctx, t: translate }) {
         const settings = useSettings();
-        // 'tool' = the Agent calls the Host tool; 'text' = it appends a fenced
-        // `powerup-replies` block that we parse out of the rendered reply.
-        const mode = settings.quickRepliesMode === 'text' ? 'text' : 'tool';
         const ownerId = quickOwnerId(sessionId);
         const ownerRef = useRef(ownerId);
         ownerRef.current = ownerId;
@@ -92,16 +50,9 @@
         const draft = typeof useInput === 'function' ? useInput((value) => value?.draft) : '';
         const draftRef = useRef('');
         draftRef.current = typeof draft === 'string' ? draft : '';
-        const cached = ownerId !== '' ? quickRepliesCache.get(ownerId) : undefined;
-        const [state, setState] = useState(() => ({
-          options: cached?.options ?? [],
-          version: cached?.version ?? '',
-        }));
+        const [state, setState] = useState(() => ({ options: [], version: '' }));
         const stateRef = useRef(state);
         stateRef.current = state;
-        // Read by callbacks that must not be re-created when the mode changes.
-        const modeRef = useRef(mode);
-        modeRef.current = mode;
 
         const applyState = useCallback((next) => {
           const value = {
@@ -109,46 +60,18 @@
             version: typeof next?.version === 'string' ? next.version : '',
           };
           stateRef.current = value;
-          if (ownerRef.current !== '') quickRepliesCache.set(ownerRef.current, value);
           setState(value);
         }, []);
 
-        // Poll the Host store while a session is active (tool mode only; text
-        // mode reads the options straight out of the rendered reply).
-        useEffect(() => {
-          if (!settings.quickReplies || ownerId === '' || mode !== 'tool') {
-            applyState({ options: [], version: '' });
-            return undefined;
-          }
-          let alive = true;
-          const refresh = async () => {
-            try {
-              const body = await quickRepliesRequest(ownerId, 'get');
-              if (!alive) return;
-              const current = stateRef.current;
-              const same = body.options?.length === current.options?.length
-                && body.version === current.version
-                && (body.options ?? []).every((o, i) => o.label === current.options[i]?.label
-                  && o.message === current.options[i]?.message);
-              if (!same) applyState(body);
-            } catch {
-              /* A transient fetch failure keeps the last known options. */
-            }
-          };
-          void refresh();
-          const timer = window.setInterval(refresh, 700);
-          return () => { alive = false; window.clearInterval(timer); };
-        }, [settings.quickReplies, mode, ownerId, applyState]);
-
-        // Text mode: watch the rendered reply for the sentinel block, hide the
-        // raw block, and publish its options. The block belongs to the last
+        // Watch the rendered reply for the sentinel block, hide the raw block,
+        // and publish its options. The block belongs to the last
         // assistant reply, so a user message retires it (checked in the finder).
         // A block the user already answered (or dismissed) is remembered by its
         // flow key, so a slow re-render cannot resurrect the options.
         const dismissedRef = useRef('');
         useEffect(() => {
-          if (!settings.quickReplies || mode !== 'text' || ownerId === '') {
-            if (mode === 'text') applyState({ options: [], version: '' });
+          if (!settings.quickReplies || ownerId === '') {
+            applyState({ options: [], version: '' });
             return undefined;
           }
           let alive = true;
@@ -174,7 +97,7 @@
           scan();
           const timer = window.setInterval(scan, 400);
           return () => { alive = false; window.clearInterval(timer); };
-        }, [settings.quickReplies, mode, ownerId, applyState]);
+        }, [settings.quickReplies, ownerId, applyState]);
 
         // Mount a small container inside the last assistant turn-tail, just
         // above its IconActions row (copy / like / branch). The tail is
@@ -204,21 +127,16 @@
           };
         }, [settings.quickReplies, ownerId]);
 
-        /** Clear the current options through the Host, guarded by version. */
+        /**
+         * Retire the current options. They live in the reply DOM, so nothing is
+         * stored on the Host; remembering the dismissed block keeps the scan
+         * from re-adding them before the user's own row has rendered.
+         */
         const clear = useCallback(() => {
-          const id = ownerRef.current;
           const version = stateRef.current.version;
-          if (id === '') return;
+          if (ownerRef.current === '') return;
           applyState({ options: [], version: '' });
-          // Text mode keeps no Host record: the options live in the reply DOM,
-          // and the block stays hidden because a user message retires them.
-          // Remember the dismissed block so the scan cannot re-add it before
-          // the user's own row has rendered.
-          if (modeRef.current === 'text') {
-            dismissedRef.current = version;
-            return;
-          }
-          void quickRepliesRequest(id, 'clear', { action: 'clear', version }).catch(() => {});
+          dismissedRef.current = version;
         }, [applyState]);
 
         // Detect a normal user send: host Send button click, or Enter in the

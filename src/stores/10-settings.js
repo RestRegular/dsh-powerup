@@ -31,7 +31,6 @@
         taskProgress: true,
         taskProgressCooldown: 5,
         quickReplies: true,
-        quickRepliesMode: 'tool',
         directAsk: true,
         directAskAutoTitle: false,
         directAskHistoryLimit: 30,
@@ -90,8 +89,6 @@
             return Number.isFinite(value) && value >= 0 ? Math.min(300, Math.max(0, Math.floor(value))) : DEFAULT_SETTINGS.taskProgressCooldown;
           })(),
           quickReplies: raw.quickReplies !== false,
-          // 'tool' = the Agent calls the tool; 'text' = it appends a fenced block.
-          quickRepliesMode: raw.quickRepliesMode === 'text' ? 'text' : 'tool',
           directAsk: raw.directAsk !== false,
           directAskAutoTitle: raw.directAskAutoTitle === true,
           directAskHistoryLimit: clampAskSetting('directAskHistoryLimit', raw.directAskHistoryLimit),
@@ -238,9 +235,6 @@
         if (Object.prototype.hasOwnProperty.call(patch, 'quickReplies')) {
           syncQuickRepliesEnabled(settingsValue.quickReplies);
         }
-        if (Object.prototype.hasOwnProperty.call(patch, 'quickRepliesMode')) {
-          syncQuickRepliesMode(settingsValue.quickRepliesMode);
-        }
       }
 
       function subscribeSettings(listener) {
@@ -268,7 +262,6 @@
           settingsHiddenAt = 0;
           void loadSettings(true).then(() => {
             syncQuickRepliesEnabled(settingsValue.quickReplies);
-            syncQuickRepliesMode(settingsValue.quickRepliesMode);
           });
         };
         document.addEventListener('visibilitychange', onVisibility);

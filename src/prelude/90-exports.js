@@ -19,8 +19,6 @@
           PROGRESS_CSS,
           QUICK_REPLIES_CSS,
           QuickReplies,
-          quickRepliesRequest,
-          syncQuickRepliesMode,
           quickOwnerId,
           findQuickReplyTextBlock,
           isQuickReplyTextBlock,

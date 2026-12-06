@@ -27,10 +27,10 @@
  *   tool powerup_step_read             → resolves a `dsh-step:` reference
  *                                         copied from the Trajectory menu into
  *                                         the raw session events it identifies
- *   tool powerup_quick_replies         → publishes tappable text reply options
- *                                         for the current session's composer
- *   GET  /dsh-powerup/api/quick-replies → reads the current session's options
- *   POST /dsh-powerup/api/quick-replies → clears them after a user message
+ *   GET  /dsh-powerup/api/quick-replies → the feature switch (the Client reads
+ *                                         it before mirroring a change)
+ *   POST /dsh-powerup/api/quick-replies → flips that switch, which registers or
+ *                                         disposes the reply-format prompt
  *   POST /dsh-powerup/api/system-theme → flips the Windows OS light/dark mode
  *   GET  /dsh-powerup/api/settings  → the shared settings document every
  *                                     browser reads (the Host is authoritative)
@@ -74,10 +74,6 @@ import {
   normalizeAskHistory,
   resolveAskLimits,
 } from './lib/direct-ask-history.js';
-import {
-  createQuickRepliesStore,
-  createQuickRepliesTool,
-} from './lib/quick-replies.js';
 import {
   SETTINGS_FILE,
   SETTINGS_VERSION,
@@ -127,8 +123,6 @@ const PROMPTS_FILE = 'prompts.json';
 const MASK_RULES_FILE = 'mask-rules.json';
 /** Pending continuation prompts recorded by forced restart / close. */
 const TASK_RESUME_FILE_NAME = TASK_RESUME_FILE;
-/** Persisted quick-reply options, keyed by session id. */
-const QUICK_REPLIES_FILE = 'quick-replies.json';
 /** Persisted on/off state of the quick-replies feature (driven by the Client settings page). */
 const QUICK_REPLIES_ENABLED_FILE = 'quick-replies-enabled.json';
 /** Persisted progress-generation requirements (global + per workspace/session). */
@@ -296,30 +290,15 @@ function appendSelfUpdateLog(line) {
 }
 
 /**
- * Brief system-prompt guidance for the quick-replies tool. Registered only
- * while the feature is enabled, then disposed together with the tool.
- * `interpolate: false` keeps any braces literal (the DSL treats {{x}} as a variable).
- */
-const QUICK_REPLIES_PROMPT_SECTION = [
-  '## Quick reply options (dsh-powerup)',
-  'At the end of your turn, if you need to ask the user anything — a confirmation, a choice, a missing detail, or how to proceed — actively call the `powerup_quick_replies` tool to offer tappable buttons under your reply instead of leaving a plain open-ended question.',
-  'When your answer leaves a few obvious next steps, call the `powerup_quick_replies` tool to offer tappable buttons under your reply.',
-  'Pass `options` as a list of objects with `label` and `message`: `label` is the short button text, `message` is the full text sent when the user taps it.',
-  'Offer at most 8 concise, mutually exclusive choices; prefer 2-4. Use this after answering, not instead of answering.',
-  'The options vanish as soon as the user sends any message, so do not repeat them in your reply text.',
-].join('\n');
-
-/** Stable section name; a duplicate registration throws, so keep it unique. */
-const QUICK_REPLIES_SECTION_NAME = 'dsh-powerup:quick-replies';
-
-/**
- * System-prompt guidance for text mode. The Agent writes the options as a
+ * System-prompt guidance for quick replies. The Agent writes the options as a
  * fenced block at the very end of its reply; the Client parses that block out
  * of the rendered message, hides it, and renders the options as buttons.
+ * Registered only while the feature is enabled, then disposed. `interpolate:
+ * false` keeps any braces literal (the DSL treats {{x}} as a variable).
  * Keep the fence language in sync with `QUICK_REPLIES_TEXT_FENCE` in
  * lib/quick-replies.js.
  */
-const QUICK_REPLIES_TEXT_PROMPT_SECTION = [
+const QUICK_REPLIES_PROMPT_SECTION = [
   '## Quick reply options (dsh-powerup)',
   'At the end of your turn, if you need to ask the user anything — a confirmation, a choice, a missing detail, or how to proceed — append the quick-reply block described below so the interface shows tappable buttons under your reply instead of leaving a plain open-ended question.',
   'When your answer leaves a few obvious next steps, append the block as well.',
@@ -334,8 +313,8 @@ const QUICK_REPLIES_TEXT_PROMPT_SECTION = [
   'The block must be the last thing in your reply and must not be nested in another code block. It is removed from the rendered answer, so do not refer to it or repeat the options in your prose. The options vanish as soon as the user sends any message.',
 ].join('\n');
 
-/** Separate section name for text mode; the two modes never coexist. */
-const QUICK_REPLIES_TEXT_SECTION_NAME = 'dsh-powerup:quick-replies-text';
+/** Stable section name; a duplicate registration throws, so keep it unique. */
+const QUICK_REPLIES_SECTION_NAME = 'dsh-powerup:quick-replies';
 
 /**
  * In-memory enabled flag plus listeners for the quick-replies feature. The
@@ -343,28 +322,16 @@ const QUICK_REPLIES_TEXT_SECTION_NAME = 'dsh-powerup:quick-replies-text';
  * `setQuickRepliesEnabled` and notifies the registration controller.
  */
 let quickRepliesEnabled = true;
-/**
- * How the Agent is asked for options:
- * - `tool` — call `powerup_quick_replies` (default, the original behaviour).
- * - `text` — append a fenced `powerup-replies` block to the reply.
- */
-let quickRepliesMode = 'tool';
 const quickRepliesListeners = new Set();
 /** Live registrations owned by the feature; mutated by the apply() controller. */
 const quickRepliesState = {
-  toolOff: undefined,
   sectionOff: undefined,
-  textSectionOff: undefined,
   sync: undefined,
   systemPrompt: undefined,
 };
 
 function getQuickRepliesEnabled() {
   return quickRepliesEnabled;
-}
-
-function getQuickRepliesMode() {
-  return quickRepliesMode;
 }
 
 /**
@@ -399,16 +366,16 @@ function persistSettings(patch) {
   }
 }
 
-/** Persist both switches together; the state file is tiny and read at startup. */
+/** Persist the switch; the state file is tiny and read at startup. */
 function persistQuickRepliesState() {
   // The shared document is the authority; the per-feature file stays as the
   // legacy fallback for a profile written before it existed.
-  persistSettings({ quickReplies: quickRepliesEnabled, quickRepliesMode });
+  persistSettings({ quickReplies: quickRepliesEnabled });
   try {
     mkdirSync(dirname(storePath(QUICK_REPLIES_ENABLED_FILE)), { recursive: true });
     writeFileSync(
       storePath(QUICK_REPLIES_ENABLED_FILE),
-      JSON.stringify({ enabled: quickRepliesEnabled, mode: quickRepliesMode }) + '\n',
+      JSON.stringify({ enabled: quickRepliesEnabled }) + '\n',
       'utf8',
     );
   } catch {
@@ -427,18 +394,6 @@ function setQuickRepliesEnabled(value) {
   return next;
 }
 
-/** Switch between tool mode and text mode; listeners re-register on change. */
-function setQuickRepliesMode(value) {
-  const next = value === 'text' ? 'text' : 'tool';
-  if (next === quickRepliesMode) return quickRepliesMode;
-  quickRepliesMode = next;
-  persistQuickRepliesState();
-  for (const listener of [...quickRepliesListeners]) {
-    try { listener(quickRepliesEnabled); } catch { /* one listener must not break the rest */ }
-  }
-  return next;
-}
-
 function subscribeQuickRepliesEnabled(listener) {
   quickRepliesListeners.add(listener);
   return () => quickRepliesListeners.delete(listener);
@@ -446,10 +401,10 @@ function subscribeQuickRepliesEnabled(listener) {
 
 /** Load persisted quick-replies switch once at module load. */
 function loadQuickRepliesEnabled() {
-  // The shared settings document is the authority: it holds the switch and the
-  // trigger mode together with every other option, so the desktop app and a
-  // browser can never disagree. The older per-feature file is only the fallback
-  // for a profile written before the document existed.
+  // The shared settings document is the authority: it holds the switch together
+  // with every other option, so the desktop app and a browser can never
+  // disagree. The older per-feature file is only the fallback for a profile
+  // written before the document existed.
   try {
     const shared = createSettingsStore({
       file: storePath(SETTINGS_FILE_NAME),
@@ -460,7 +415,6 @@ function loadQuickRepliesEnabled() {
     }).read();
     if (shared.stored === true) {
       quickRepliesEnabled = shared.settings.quickReplies !== false;
-      quickRepliesMode = shared.settings.quickRepliesMode === 'text' ? 'text' : 'tool';
       return;
     }
   } catch {
@@ -471,13 +425,10 @@ function loadQuickRepliesEnabled() {
     if (parsed !== null && typeof parsed === 'object' && parsed.enabled !== undefined) {
       quickRepliesEnabled = parsed.enabled !== false;
     }
-    if (parsed !== null && typeof parsed === 'object' && parsed.mode === 'text') {
-      quickRepliesMode = 'text';
-    }
     // A profile written before the shared document existed: seed it from the
     // legacy file once, so the next browser reads the same values instead of
     // falling back to its own defaults.
-    persistSettings({ quickReplies: quickRepliesEnabled, quickRepliesMode });
+    persistSettings({ quickReplies: quickRepliesEnabled });
   } catch {
     /* Missing or corrupt file: keep the default (on). */
   }
@@ -754,15 +705,12 @@ async function handle(req, res, ctx) {
         : body;
       try {
         const settings = store.merge(patch);
-        // Keep the in-memory quick-reply switches in step with the document, so
-        // a browser that changes them here re-registers the tool/section even
-        // when the Host was restarted since.
+        // Keep the in-memory quick-reply switch in step with the document, so a
+        // browser that changes it here registers or disposes the reply-format
+        // prompt section even when the Host was restarted since.
         const clean = normalizeSettingsPatch(patch);
         if (Object.prototype.hasOwnProperty.call(clean, 'quickReplies')) {
           setQuickRepliesEnabled(settings.quickReplies !== false);
-        }
-        if (Object.prototype.hasOwnProperty.call(clean, 'quickRepliesMode')) {
-          setQuickRepliesMode(settings.quickRepliesMode);
         }
         sendJson(res, { ok: true, version: SETTINGS_VERSION, stored: true, settings });
       } catch (error) {
@@ -795,58 +743,23 @@ async function handle(req, res, ctx) {
   }
 
   if (op === 'quick-replies') {
-    const store = createQuickRepliesStore({
-      file: storePath(QUICK_REPLIES_FILE),
-      readFile: readFileSync,
-      writeFile: writeFileSync,
-      mkdir: mkdirSync,
-      dirname,
-    });
     if (req.method === 'GET') {
-      // A GET without sessionId reports the feature switches, so the Client can
-      // sync the Host even before any options are published.
-      const rawSession = url.searchParams.get('sessionId');
-      if (rawSession === null) {
-        sendJson(res, { ok: true, enabled: getQuickRepliesEnabled(), mode: getQuickRepliesMode() });
-        return;
-      }
-      sendJson(res, {
-        ok: true,
-        enabled: getQuickRepliesEnabled(),
-        mode: getQuickRepliesMode(),
-        ...store.read(rawSession.trim()),
-      });
+      // The Client reads the switch back, so a reload paints the real state
+      // before it mirrors anything to the Host.
+      sendJson(res, { ok: true, enabled: getQuickRepliesEnabled() });
       return;
     }
     if (req.method === 'POST') {
       try {
         const body = await readJsonBody(req);
-        // The settings toggle sends no sessionId and carries an `enabled` flag.
+        // The settings toggle carries the `enabled` flag; it registers or
+        // disposes the reply-format prompt section on the Host.
         if (body?.action === 'set-enabled') {
           const enabled = setQuickRepliesEnabled(body.enabled !== false);
-          sendJson(res, { ok: true, enabled, mode: getQuickRepliesMode() });
+          sendJson(res, { ok: true, enabled });
           return;
         }
-        // The mode selector sends no sessionId either; it swaps which prompt
-        // section the Host registers (tool call vs. fenced text block).
-        if (body?.action === 'set-mode') {
-          const mode = setQuickRepliesMode(body.mode);
-          sendJson(res, { ok: true, enabled: getQuickRepliesEnabled(), mode });
-          return;
-        }
-        const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
-        if (sessionId === '') {
-          sendJson(res, { ok: false, code: 'invalid-request', error: 'sessionId is required' }, 400);
-          return;
-        }
-        const action = body?.action === 'clear' ? 'clear' : 'set';
-        if (action === 'clear') {
-          const cleared = store.clearIfVersion(sessionId, typeof body?.version === 'string' ? body.version : '');
-          sendJson(res, { ok: true, cleared, options: [], version: '' });
-          return;
-        }
-        const result = store.set(sessionId, body?.options);
-        sendJson(res, { ok: true, ...result });
+        sendJson(res, { ok: false, code: 'invalid-request', error: 'unknown action' }, 400);
       } catch (error) {
         sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500);
       }
@@ -1402,33 +1315,12 @@ export function apply(ctx) {
       })),
       'dsh-powerup: step reference reader',
     );
-    // Quick replies are keyed by the calling Agent's session id. Both the tool
-    // and its system-prompt guidance follow the feature switch: when the Client
-    // disables it, the tool is unregistered and the injected section disposed.
-    const quickStore = createQuickRepliesStore({
-      file: storePath(QUICK_REPLIES_FILE),
-      readFile: readFileSync,
-      writeFile: writeFileSync,
-      mkdir: mkdirSync,
-      dirname,
-    });
-    const makeTool = () => createQuickRepliesTool(defineTool, {
-      getSessionId: () => '',
-      getStore: () => quickStore,
-    });
-    // `sync` registers or tears down everything the feature owns. It is driven
-    // by the enabled flag and the mode, and re-runs whenever the Client changes
-    // either of them. The tool and its prompt section belong to tool mode; text
-    // mode swaps in a prompt section that documents the fenced block instead.
+    // Quick replies own exactly one thing on the Host: the prompt section that
+    // documents the reply block. `sync` registers or disposes it, driven by the
+    // feature switch and re-run whenever the Client flips it.
     const sync = () => {
-      const enabled = getQuickRepliesEnabled();
-      const mode = getQuickRepliesMode();
-      const wantTool = enabled && mode === 'tool';
-      const wantText = enabled && mode === 'text';
-      if (wantTool) {
-        if (quickRepliesState.toolOff === undefined) {
-          quickRepliesState.toolOff = tools.register(makeTool());
-        }
+      const want = getQuickRepliesEnabled();
+      if (want) {
         if (quickRepliesState.sectionOff === undefined && quickRepliesState.systemPrompt !== undefined) {
           quickRepliesState.sectionOff = quickRepliesState.systemPrompt.section({
             name: QUICK_REPLIES_SECTION_NAME,
@@ -1437,28 +1329,9 @@ export function apply(ctx) {
             interpolate: false,
           });
         }
-      } else {
-        if (typeof quickRepliesState.toolOff === 'function') {
-          quickRepliesState.toolOff();
-          quickRepliesState.toolOff = undefined;
-        }
-        if (typeof quickRepliesState.sectionOff === 'function') {
-          quickRepliesState.sectionOff();
-          quickRepliesState.sectionOff = undefined;
-        }
-      }
-      if (wantText) {
-        if (quickRepliesState.textSectionOff === undefined && quickRepliesState.systemPrompt !== undefined) {
-          quickRepliesState.textSectionOff = quickRepliesState.systemPrompt.section({
-            name: QUICK_REPLIES_TEXT_SECTION_NAME,
-            order: 5001,
-            text: QUICK_REPLIES_TEXT_PROMPT_SECTION,
-            interpolate: false,
-          });
-        }
-      } else if (typeof quickRepliesState.textSectionOff === 'function') {
-        quickRepliesState.textSectionOff();
-        quickRepliesState.textSectionOff = undefined;
+      } else if (typeof quickRepliesState.sectionOff === 'function') {
+        quickRepliesState.sectionOff();
+        quickRepliesState.sectionOff = undefined;
       }
     };
     const off = subscribeQuickRepliesEnabled(() => sync());
@@ -1470,12 +1343,8 @@ export function apply(ctx) {
       sync();
       return () => {
         off();
-        if (typeof quickRepliesState.toolOff === 'function') quickRepliesState.toolOff();
         if (typeof quickRepliesState.sectionOff === 'function') quickRepliesState.sectionOff();
-        if (typeof quickRepliesState.textSectionOff === 'function') quickRepliesState.textSectionOff();
-        quickRepliesState.toolOff = undefined;
         quickRepliesState.sectionOff = undefined;
-        quickRepliesState.textSectionOff = undefined;
         quickRepliesState.sync = undefined;
         quickRepliesState.systemPrompt = undefined;
       };
@@ -1651,21 +1520,14 @@ export const __test = {
   ASK_LIMITS,
   clampAskLimit,
   resolveAskLimits,
-  QUICK_REPLIES_FILE,
   QUICK_REPLIES_ENABLED_FILE,
   QUICK_REPLIES_PROMPT_SECTION,
-  QUICK_REPLIES_TEXT_PROMPT_SECTION,
   QUICK_REPLIES_SECTION_NAME,
-  QUICK_REPLIES_TEXT_SECTION_NAME,
   createProgressManager,
   createDirectAskHistoryStore,
   normalizeAskHistory,
-  createQuickRepliesStore,
-  createQuickRepliesTool,
   getQuickRepliesEnabled,
-  getQuickRepliesMode,
   setQuickRepliesEnabled,
-  setQuickRepliesMode,
   subscribeQuickRepliesEnabled,
   quickRepliesState,
   cleanResumePrompt,

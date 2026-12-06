@@ -15,14 +15,13 @@
         } },
         { label: 'dsh-powerup: locale', run: bindLocale },
         { label: 'dsh-powerup: styles', run: installStyles },
-        // Adopt the shared settings document first, then align the Host's tool
-        // and prompt registration with the value that document holds. The cache
+        // Adopt the shared settings document first, then align the Host's
+        // prompt registration with the value that document holds. The cache
         // painted already; this is the authority arriving.
         { label: 'dsh-powerup: settings', run: () => {
           watchSettingsFocus();
           void loadSettings().then(() => {
             syncQuickRepliesEnabled(settingsValue.quickReplies);
-            syncQuickRepliesMode(settingsValue.quickRepliesMode);
           });
         } },
         { label: 'dsh-powerup: launcher', run: installLauncher },

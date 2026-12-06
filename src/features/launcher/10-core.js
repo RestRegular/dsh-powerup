@@ -37,8 +37,9 @@
       /**
        * Bridge to the PluginUpdateOverlay's install dialog. The launcher is
        * plain DOM and cannot render React, so the overlay publishes its
-       * "install a new plugin" opener here while it is mounted; the launcher
-       * action menu calls it for its 插件安装 entry.
+       * per-plugin install opener here while it is mounted; the launcher action
+       * menu calls it with the tile it was opened on, so the card is already
+       * scoped to that plugin.
        */
       const launcherInstallBridge = { open: null };
       /**
@@ -864,9 +865,11 @@
          * contributed (via the registry Map and the `menuEntries` hook).
          * Built-ins mean the menu is never empty, so right-click always does
          * something instead of silently doing nothing.
+         * @param {object | null} target the tile or button the menu was opened
+         *   on, so an entry can act on that specific tile instead of a default
          * @returns {Array<object>} normalized entry records
          */
-        function currentMenuEntries() {
+        function currentMenuEntries(target = null) {
           const collected = [];
           const push = (entry) => {
             if (entry === null || typeof entry !== 'object') return;
@@ -880,7 +883,7 @@
             for (const entry of menuRegistry.values()) push(entry);
           }
           try {
-            const extra = menuEntries();
+            const extra = menuEntries(target);
             if (Array.isArray(extra)) for (const entry of extra) push(entry);
           } catch (error) {
             warn('launcher menu entries failed:', error);
@@ -899,19 +902,14 @@
                 if (openSettings() !== true) toastMessage(t('launcher.menuSettingsUnavailable'));
               },
             },
-            {
-              id: 'reset-layout',
-              label: t('launcher.menuReset'),
-              hint: t('launcher.menuResetHint'),
-              run: () => {
-                resetLauncherLayout();
-                toastMessage(t('launcher.menuResetDone'));
-              },
-            },
           ];
         }
 
-        /** Forget the saved order/folders and re-apply host order. */
+        /**
+         * Forget the saved order/folders and re-apply host order. No longer a
+         * menu entry (the layout is reset by re-pinning instead); kept for the
+         * debug surface and for hosts that want to script it.
+         */
         function resetLauncherLayout() {
           state = { order: [], groups: {} };
           pendingLoad = false;
@@ -924,10 +922,16 @@
           sync();
         }
 
-        /** Open the launcher action menu at a pointer position. */
-        function openActionMenu(x, y) {
+        /**
+         * Open the launcher action menu at a pointer position.
+         * @param {number} x viewport x
+         * @param {number} y viewport y
+         * @param {object | null} target the tile descriptor the menu was opened
+         *   on, so an entry can act on that specific tile
+         */
+        function openActionMenu(x, y, target = null) {
           if (!hasDocument()) return;
-          const entries = currentMenuEntries();
+          const entries = currentMenuEntries(target);
           if (entries.length === 0) return;
           closeActionMenu();
           const element = document.createElement('div');
@@ -1005,7 +1009,9 @@
           if (typeof target.closest === 'function' && target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]') !== null) return;
           event.preventDefault();
           event.stopPropagation();
-          openActionMenu(event.clientX, event.clientY);
+          /* Which tile was right-clicked decides what the menu's entries act
+             on: the install entry opens that plugin's own install card. */
+          openActionMenu(event.clientX, event.clientY, describeTile(event.target));
         }
 
         function positionPopup() {
@@ -1883,7 +1889,7 @@
             return true;
           },
           menuEnabled: () => getSettings().launcher !== false && getSettings().launcherContextMenu === true,
-          menuEntries: () => {
+          menuEntries: (target) => {
             const entries = [];
             if (getSettings().launcher !== false && getSettings().launcherContextMenu === true && getSettings().launcherMenuInstall === true) {
               entries.push({
@@ -1891,7 +1897,9 @@
                 label: translateCurrent('launcher.menuInstall'),
                 hint: translateCurrent('launcher.menuInstallHint'),
                 run: () => {
-                  if (launcherInstallBridge.open !== null) launcherInstallBridge.open();
+                  /* The tile the menu was opened on names the plugin, so the
+                     install card opens already scoped to it. */
+                  if (launcherInstallBridge.open !== null) launcherInstallBridge.open(target ?? null);
                   else toastMessage(translateCurrent('launcher.menuInstallUnavailable'));
                 },
               });

@@ -365,6 +365,43 @@
           }
         }, [loadVersions, manager, patch]);
 
+        /**
+         * Open the install card for the launcher tile the menu was opened on.
+         * A tile carries the panel's label and slot id, not its npm package
+         * name, so the bundle list is matched in order: package name, panel id
+         * against the package's last segment, then the display title in every
+         * language. With no tile — or no match — fall back to the spec-entry
+         * dialog, which still lets the user type the name.
+         * @param {{ label?: string, key?: string } | null} target
+         */
+        const openInstallForTile = useCallback(async (target) => {
+          const label = typeof target?.label === 'string' ? target.label.trim() : '';
+          const key = typeof target?.key === 'string' ? target.key.trim() : '';
+          if (label === '' && key === '') {
+            openInstallNew();
+            return;
+          }
+          try {
+            const bundles = await manager.listBundles();
+            const list = bundles.ok ? (bundles.value ?? []) : [];
+            const match = list.find((pkg) => pkg?.name === label)
+              ?? (key === '' ? undefined : list.find((pkg) => String(pkg?.name ?? '').split('/').pop() === key))
+              ?? list.find((pkg) => packageDisplayTitle(pkg) === label)
+              ?? list.find((pkg) => {
+                const title = pkg?.meta?.title;
+                if (title === null || typeof title !== 'object') return false;
+                return Object.values(title).some((value) => value === label);
+              });
+            if (match !== undefined) {
+              await openFor(match.name);
+              return;
+            }
+          } catch {
+            /* Fall through to the spec-entry dialog. */
+          }
+          openInstallNew();
+        }, [manager, openFor, openInstallNew]);
+
         // Inject an update button into every third-party installed card. The
         // built-in page owns these nodes, so re-assert after React renders and
         // remove our own buttons on unload. Open through a ref to keep the
@@ -893,10 +930,12 @@
         // confirmation dialog, one capability read and one set of copy.
         const openInstallNewRef = useRef(openInstallNew);
         openInstallNewRef.current = openInstallNew;
+        const openInstallForTileRef = useRef(openInstallForTile);
+        openInstallForTileRef.current = openInstallForTile;
         useEffect(() => {
           restartPromptBridge.open = () => openAppActionRef.current('restart');
           closePromptBridge.open = () => openAppActionRef.current('close');
-          launcherInstallBridge.open = () => openInstallNewRef.current();
+          launcherInstallBridge.open = (target) => { void openInstallForTileRef.current(target ?? null); };
           return () => {
             if (restartPromptBridge.open !== null) restartPromptBridge.open = null;
             if (closePromptBridge.open !== null) closePromptBridge.open = null;
@@ -1518,4 +1557,3 @@
             : null,
         );
       }
-
