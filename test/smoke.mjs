@@ -1854,6 +1854,17 @@ assert.ok(!source.includes("t('progress.generate')"), 'the standalone Generate p
 assert.ok(/'progress\.refresh': '刷新进度'/u.test(source), 'refresh button is labelled 刷新进度');
 assert.ok(/data-powerup-model-menu/u.test(source) && /dsh-powerup-model-menu-raise/u.test(update.PROGRESS_CSS),
   'the portaled host model menu is lifted above the panel and tagged so clicks inside it do not close the panel');
+// The host portals the menu through useDocumentPortal, which nests it inside a
+// `<div data-document-portal style="display:contents">` layer instead of making
+// it a direct child of <body>. Matching only `body > …` found nothing there and
+// left the menu under the panel, so the lookup must not be anchored to body.
+assert.ok(!/querySelectorAll\('body > \[style\*="--dsh-model-anchor"\]'\)/u.test(source),
+  'the model menu lookup is not limited to body direct children');
+assert.ok(/querySelectorAll\('\[style\*="--dsh-model-anchor"\]'\)/u.test(source),
+  'the model menu is found at any depth, including inside the document-portal layer');
+assert.ok(/observer\.observe\(document\.body, \{ childList: true, subtree: true \}\)/u.test(source),
+  'the observer watches the portal subtree so a menu mounted inside the layer is caught');
+assert.ok(/aria-expanded'\) === 'false'/u.test(source), 'only the open menu is lifted');
 assert.ok(/'dsh-powerup-prompt-new dsh-powerup-req-create'[\s\S]{0,200}'progress\.reqNew'\)[\s\S]{0,600}'dsh-powerup-progress-refresh'/u.test(source),
   'the refresh button sits to the right of the New requirement button');
 

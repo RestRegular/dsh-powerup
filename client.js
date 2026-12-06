@@ -98,7 +98,7 @@
       const requirementCreateDraft = { workspaceId: null, title: '', text: '', scope: 'current' };
       /** Fallback bucket when the hero cannot resolve an owning workspace yet. */
       const UNSCOPED_WORKSPACE = '__unscoped__';
-      const VERSION = '0.19.24';
+      const VERSION = '0.19.25';
       const MENU_GAP = 8;
       const MENU_WIDTH = 248;
       /** Reference scheme understood by the Host's `powerup_step_read` tool. */
@@ -13176,11 +13176,18 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         // because no other plugin contributes extra model actions.
         const seatRenderSlot = useCallback((key, owner, opts) => opts?.fallback ?? null, []);
 
-        // The host ModelSelect portals its menu to document.body at z-index 1100,
-        // below our progress panel (1500). Both the trigger inside this seat and
-        // the portaled menu carry the same inline --dsh-model-anchor variable, so
-        // match on it, lift the menu above the panel, and tag it. The tag lets
-        // the panel's outside-click handler ignore clicks inside that menu.
+        // The host ModelSelect renders its menu at z-index 1100, below our
+        // progress panel (1500). Both the trigger inside this seat and the menu
+        // carry the same inline --dsh-model-anchor variable, so match on it,
+        // lift the menu above the panel, and tag it. The tag lets the panel's
+        // outside-click handler ignore clicks inside that menu.
+        //
+        // Do NOT assume the menu is a direct child of <body>: newer hosts portal
+        // it through useDocumentPortal(), which nests it inside a
+        // `<div data-document-portal style="display:contents">` layer. A
+        // `body > …` selector silently matches nothing there, which is exactly
+        // how the menu ended up painted underneath the panel. Match at any
+        // depth instead and skip the seat subtree so the trigger is never lifted.
         useEffect(() => {
           if (entry === null || face === null) return undefined;
           const syncMenu = () => {
@@ -13188,22 +13195,29 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             if (!(seat instanceof Element)) return;
             const trigger = seat.querySelector('[style*="--dsh-model-anchor"]');
             if (!(trigger instanceof HTMLElement)) return;
+            // Only the open menu needs lifting; a closed one has no menu at all.
+            // Hosts that omit aria-expanded fall through and are handled by the
+            // anchor match alone.
+            if (trigger.getAttribute('aria-expanded') === 'false') return;
             const anchor = trigger.style.getPropertyValue('--dsh-model-anchor').trim();
             if (anchor === '') return;
-            const menus = document.querySelectorAll('body > [style*="--dsh-model-anchor"]');
-            for (const menu of menus) {
+            const candidates = document.querySelectorAll('[style*="--dsh-model-anchor"]');
+            for (const menu of candidates) {
               if (!(menu instanceof HTMLElement)) continue;
+              if (seat.contains(menu)) continue;
               if (menu.style.getPropertyValue('--dsh-model-anchor').trim() !== anchor) continue;
               menu.classList.add('dsh-powerup-model-menu-raise');
               menu.setAttribute('data-powerup-model-menu', '');
             }
           };
           syncMenu();
+          // The portal layer is appended to body and then filled, so watch the
+          // subtree, not just body's direct children.
           const observer = typeof MutationObserver === 'function'
             ? new MutationObserver(syncMenu)
             : null;
-          if (observer !== null) observer.observe(document.body, { childList: true });
-          const timer = window.setInterval(syncMenu, 400);
+          if (observer !== null) observer.observe(document.body, { childList: true, subtree: true });
+          const timer = window.setInterval(syncMenu, 250);
           return () => {
             if (observer !== null) observer.disconnect();
             window.clearInterval(timer);
@@ -13670,7 +13684,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           }) : null,
         );
       }
-
       // ------------------------------------------------------------------
       // Plugin body: one registry drives every slot registration.
       //
