@@ -18,7 +18,9 @@ assert.equal(SETTINGS_VERSION, 1);
 const defaults = defaultSettings();
 assert.equal(defaults.quickReplies, true);
 assert.equal(defaults.quickRepliesMode, 'tool');
-assert.equal(defaults.launcherContextMenu, false);
+// The launcher ships its own entries, so the right-click menu is on by default.
+assert.equal(defaults.launcherContextMenu, true);
+assert.equal(defaults.launcherMenuInstall, false);
 assert.equal(defaults.dualSend, false);
 assert.equal(defaults.taskProgressCooldown, 5);
 assert.equal(defaults.directAskHistoryLimit, 30);

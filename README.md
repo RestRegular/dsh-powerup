@@ -266,6 +266,16 @@ entries other plugins add) become an icon grid instead of a one-per-row list:
 - **Collapsed sidebar stays native.** When the sidebar collapses to its 56px
   rail there are no labels to stack, so the launcher steps aside and the host's
   rail rendering takes over untouched.
+- **Right-click the launcher for its action menu.** Right-clicking anywhere in
+  the grid opens a small action menu at the pointer: **Open Power-Up settings**
+  (`layout.selectPanel('powerup')`) and **Reset launcher layout** (clears the
+  stored order and folders, restoring host order). The menu is a plain DOM
+  node appended to `<body>` — the launcher cannot render React — so it carries
+  its own stylesheet, positions itself with a viewport clamp, and closes on
+  outside pointer-down, `Escape`, resize or scroll. Optional sub-features
+  contribute extra entries through the shared `launcherMenuEntries` registry,
+  which is how the opt-in **Install plugin** entry joins the same menu. Text
+  fields are exempt, so renaming a folder keeps the browser's own menu.
 - The grid can be switched off on the 能力增强 page; order and folders survive
   the switch and are kept in `localStorage`.
 

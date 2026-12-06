@@ -242,6 +242,10 @@
         const menuEnabled = typeof options.menuEnabled === 'function' ? options.menuEnabled : () => false;
         /** Extra entries for the action menu, contributed by optional sub-features. */
         const menuEntries = typeof options.menuEntries === 'function' ? options.menuEntries : () => [];
+        /** Shared registry of entries contributed by optional sub-features. */
+        const menuRegistry = options.menuRegistry instanceof Map ? options.menuRegistry : null;
+        /** Open the 能力增强 page (the menu's "settings" entry). */
+        const openSettings = typeof options.openSettings === 'function' ? options.openSettings : () => false;
 
         let nav = null;
         let docObserver = null;
@@ -854,10 +858,76 @@
           closeActionMenu();
         }
 
+        /**
+         * Collect the entries the menu should show right now: the built-in
+         * launcher actions first, then whatever optional sub-features
+         * contributed (via the registry Map and the `menuEntries` hook).
+         * Built-ins mean the menu is never empty, so right-click always does
+         * something instead of silently doing nothing.
+         * @returns {Array<object>} normalized entry records
+         */
+        function currentMenuEntries() {
+          const collected = [];
+          const push = (entry) => {
+            if (entry === null || typeof entry !== 'object') return;
+            if (typeof entry.id !== 'string' || entry.id === '') return;
+            if (typeof entry.run !== 'function') return;
+            if (collected.some((existing) => existing.id === entry.id)) return;
+            collected.push(entry);
+          };
+          for (const entry of builtinMenuEntries()) push(entry);
+          if (menuRegistry !== null) {
+            for (const entry of menuRegistry.values()) push(entry);
+          }
+          try {
+            const extra = menuEntries();
+            if (Array.isArray(extra)) for (const entry of extra) push(entry);
+          } catch (error) {
+            warn('launcher menu entries failed:', error);
+          }
+          return collected;
+        }
+
+        /** The always-available launcher actions. */
+        function builtinMenuEntries() {
+          return [
+            {
+              id: 'open-settings',
+              label: t('launcher.menuSettings'),
+              hint: t('launcher.menuSettingsHint'),
+              run: () => {
+                if (openSettings() !== true) toastMessage(t('launcher.menuSettingsUnavailable'));
+              },
+            },
+            {
+              id: 'reset-layout',
+              label: t('launcher.menuReset'),
+              hint: t('launcher.menuResetHint'),
+              run: () => {
+                resetLauncherLayout();
+                toastMessage(t('launcher.menuResetDone'));
+              },
+            },
+          ];
+        }
+
+        /** Forget the saved order/folders and re-apply host order. */
+        function resetLauncherLayout() {
+          state = { order: [], groups: {} };
+          pendingLoad = false;
+          try {
+            writeRaw('');
+          } catch (error) {
+            warn('launcher layout could not be cleared:', error);
+          }
+          closePopup();
+          sync();
+        }
+
         /** Open the launcher action menu at a pointer position. */
         function openActionMenu(x, y) {
           if (!hasDocument()) return;
-          const entries = [...menuEntries()];
+          const entries = currentMenuEntries();
           if (entries.length === 0) return;
           closeActionMenu();
           const element = document.createElement('div');
@@ -865,12 +935,29 @@
           element.setAttribute('role', 'menu');
           element.setAttribute('aria-label', t('launcher.menuTitle'));
           for (const entry of entries) {
-            if (entry === null || typeof entry !== 'object' || typeof entry.id !== 'string' || typeof entry.run !== 'function') continue;
+            if (entry.separator === true) {
+              const sep = document.createElement('div');
+              sep.className = 'dsh-powerup-action-menu-sep';
+              sep.setAttribute('role', 'separator');
+              element.appendChild(sep);
+              continue;
+            }
             const item = document.createElement('button');
             item.type = 'button';
             item.className = 'dsh-powerup-action-menu-item';
             item.setAttribute('role', 'menuitem');
-            if (typeof entry.label === 'string' && entry.label !== '') item.textContent = entry.label;
+            if (typeof entry.id === 'string' && entry.id !== '') item.setAttribute('data-powerup-menu-entry', entry.id);
+            if (typeof entry.icon === 'string' && entry.icon !== '') {
+              const icon = document.createElement('span');
+              icon.className = 'dsh-powerup-action-menu-icon';
+              icon.setAttribute('aria-hidden', 'true');
+              icon.innerHTML = entry.icon;
+              item.appendChild(icon);
+            }
+            const label = document.createElement('span');
+            label.className = 'dsh-powerup-action-menu-label';
+            label.textContent = typeof entry.label === 'string' && entry.label !== '' ? entry.label : entry.id;
+            item.appendChild(label);
             if (typeof entry.hint === 'string' && entry.hint !== '') {
               item.setAttribute('title', entry.hint);
               item.setAttribute('aria-label', entry.hint);
@@ -1722,6 +1809,8 @@
             collectHostTiles,
             detectWide,
             rowOpensMenu,
+            currentMenuEntries,
+            resetLauncherLayout,
           },
         };
       }
@@ -1809,6 +1898,15 @@
             }
             return entries;
           },
+          menuRegistry: launcherMenuEntries,
+          openSettings: () => {
+            const layout = ctx.get('layout');
+            if (layout !== undefined && layout !== null && typeof layout.selectPanel === 'function') {
+              layout.selectPanel('powerup');
+              return true;
+            }
+            return false;
+          },
         });
         ctx.effect(() => {
           core.start();
@@ -1820,4 +1918,3 @@
         }, 'dsh-powerup: sidebar launcher');
         return core;
       }
-

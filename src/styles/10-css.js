@@ -78,7 +78,20 @@ nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid]:hover [cl
 .dsh-powerup-folder-item-ghost .dsh-powerup-folder-item-glyph svg{width:20px;height:20px}
 .dsh-powerup-folder-item-ghost .dsh-powerup-folder-item-label{display:block;width:100%;max-width:100%;color:var(--dsw-alias-label-secondary);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsh-powerup-folder-item-ghost .dsh-powerup-folder-item-remove{display:none}
-@media (prefers-reduced-motion:reduce){nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid],.dsh-powerup-folder,.dsh-powerup-synth,.dsh-powerup-folder-pop,.dsh-powerup-drag-ghost,.dsh-powerup-drop-line{transition:none}}
+/* Right-click action menu. Without these rules the menu element is a plain
+   block at the end of <body>: full viewport width, static position, no panel
+   background — it looked like nothing opened at all. */
+.dsh-powerup-action-menu{position:fixed;z-index:1800;box-sizing:border-box;display:flex;flex-direction:column;min-width:196px;max-width:min(300px,calc(100vw - 20px));padding:4px;border:0;border-radius:var(--dsw-radius-lg,10px);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent);--dsw-elevation-stroke-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);font-size:12.5px;line-height:1.4;pointer-events:auto;outline:none;animation:dsh-powerup-action-menu-in .12s ease-out}
+@keyframes dsh-powerup-action-menu-in{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+.dsh-powerup-action-menu-item{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:12.5px;line-height:30px;text-align:left;white-space:nowrap;cursor:pointer}
+.dsh-powerup-action-menu-item:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-3))}
+.dsh-powerup-action-menu-item:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
+.dsh-powerup-action-menu-item:disabled{color:var(--dsw-alias-label-tertiary);opacity:.55;cursor:default}
+.dsh-powerup-action-menu-icon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:var(--dsw-alias-label-tertiary)}
+.dsh-powerup-action-menu-item:hover:not(:disabled) .dsh-powerup-action-menu-icon{color:var(--dsw-alias-label-primary)}
+.dsh-powerup-action-menu-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dsh-powerup-action-menu-sep{height:1px;margin:4px 6px;background:var(--dsw-alias-border-l1)}
+@media (prefers-reduced-motion:reduce){nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid],.dsh-powerup-folder,.dsh-powerup-synth,.dsh-powerup-folder-pop,.dsh-powerup-drag-ghost,.dsh-powerup-drop-line,.dsh-powerup-action-menu{transition:none;animation:none}}
 `;
 
       const CSS = `

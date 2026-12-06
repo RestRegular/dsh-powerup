@@ -328,7 +328,10 @@ assert.ok(!/card\.detail \?\? null/u.test(source), 'the detail modal does not re
 // The launcher card carries the action-menu sub-feature settings (0.19.19):
 // right-click menu + coupled install entry, both default off.
 assert.ok(/featureCard\('launcher'[\s\S]{0,400}launcherContextMenu/u.test(source), 'the launcher card carries the action-menu settings');
-assert.ok(/DEFAULT_SETTINGS[\s\S]{0,400}launcherContextMenu: false/u.test(source), 'the action menu is off by default');
+// The menu is on by default (it carries the launcher's own entries); the
+// install entry inside it stays opt-in.
+assert.ok(/DEFAULT_SETTINGS[\s\S]{0,400}launcherContextMenu: true/u.test(source), 'the action menu is on by default');
+assert.ok(/DEFAULT_SETTINGS[\s\S]{0,400}launcherMenuInstall: false/u.test(source), 'the install entry stays opt-in');
 assert.ok(/launcherContextMenu === false && merged\.launcherMenuInstall === true/u.test(source), 'disabling the menu disables its install entry');
 
 // The theme service is a late-provided dependency: wait for it on cold start.
@@ -1884,7 +1887,7 @@ assert.ok(/'dsh-powerup-prompt-new dsh-powerup-req-create'[\s\S]{0,200}'progress
 // Every feature defaults on; a stored false (from older settings or the page
 // switches) wins. The legacy `enabled` flag migrates to `contextMenu`.
 const ALL_ON_SETTINGS = {
-  contextMenu: true, launcher: true, launcherContextMenu: false, launcherMenuInstall: false, sessionSwitch: true, jobStop: true,
+  contextMenu: true, launcher: true, launcherContextMenu: true, launcherMenuInstall: false, sessionSwitch: true, jobStop: true,
   update: true, locateSession: true, scrollToTop: true, themeToggle: true, themeToggleSystem: false, contentRendering: true, dualSend: false, workspacePrompts: true,
   taskProgress: true, taskProgressCooldown: 5, quickReplies: true, quickRepliesMode: 'tool', directAsk: true, directAskAutoTitle: false,
   directAskHistoryLimit: 30, directAskTurnsLimit: 200, oneClickEnable: true, oneClickRestart: true,
@@ -1902,7 +1905,7 @@ assert.deepEqual(update.readSettings(), ALL_ON_SETTINGS);
 globalThis.localStorage.getItem = () => '{"enabled":false}';
 assert.deepEqual(update.readSettings(), { ...ALL_ON_SETTINGS, contextMenu: false }, 'the legacy enabled flag migrates to contextMenu');
 globalThis.localStorage.getItem = () => JSON.stringify({
-  contextMenu: false, launcher: false, sessionSwitch: false, jobStop: false,
+  contextMenu: false, launcher: false, launcherContextMenu: false, launcherMenuInstall: false, sessionSwitch: false, jobStop: false,
   update: false, locateSession: false, scrollToTop: false, themeToggle: false, contentRendering: false, dualSend: true, workspacePrompts: false,
   taskProgress: false, quickReplies: false, quickRepliesMode: 'text', directAsk: false, directAskAutoTitle: true,
   directAskHistoryLimit: 7, directAskTurnsLimit: 40, oneClickEnable: false, oneClickRestart: false,

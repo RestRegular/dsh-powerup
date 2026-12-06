@@ -14,7 +14,9 @@
       const DEFAULT_SETTINGS = {
         contextMenu: true,
         launcher: true,
-        launcherContextMenu: false,
+        // On by default: the launcher ships its own two entries, so right-click
+        // always does something instead of looking broken on a fresh install.
+        launcherContextMenu: true,
         launcherMenuInstall: false,
         sessionSwitch: true,
         jobStop: true,
@@ -67,9 +69,11 @@
         return {
           contextMenu,
           launcher: raw.launcher !== false,
-          launcherContextMenu: raw.launcherContextMenu === true,
+          // Off only when the document explicitly says so; a fresh profile and
+          // an older document without the key both get the menu.
+          launcherContextMenu: raw.launcherContextMenu !== false,
           // A stored install entry with the menu off cannot open; normalize it off.
-          launcherMenuInstall: raw.launcherContextMenu === true && raw.launcherMenuInstall === true,
+          launcherMenuInstall: raw.launcherContextMenu !== false && raw.launcherMenuInstall === true,
           sessionSwitch: raw.sessionSwitch !== false,
           jobStop: raw.jobStop !== false,
           update: raw.update !== false,

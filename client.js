@@ -98,7 +98,7 @@
       const requirementCreateDraft = { workspaceId: null, title: '', text: '', scope: 'current' };
       /** Fallback bucket when the hero cannot resolve an owning workspace yet. */
       const UNSCOPED_WORKSPACE = '__unscoped__';
-      const VERSION = '0.19.27';
+      const VERSION = '0.19.28';
       const MENU_GAP = 8;
       const MENU_WIDTH = 248;
       /** Reference scheme understood by the Host's `powerup_step_read` tool. */
@@ -232,9 +232,15 @@
           'launcher.menuInstallHint': '打开插件安装面板',
           'launcher.menuInstallUnavailable': '插件安装面板尚未加载，请先打开插件页面一次',
           'launcher.contextMenuLabel': '右键操作菜单',
-          'launcher.contextMenuHint': '右键侧边栏启动器打开操作菜单，默认为空',
+          'launcher.contextMenuHint': '右键侧边栏启动器打开操作菜单（含「打开能力增强」与「重置布局」）',
           'launcher.menuInstallLabel': '菜单加「安装插件」入口',
           'launcher.menuInstallEntryHint': '在操作菜单中加入插件安装面板入口，需先启用右键操作菜单',
+          'launcher.menuSettings': '打开能力增强',
+          'launcher.menuSettingsHint': '打开「能力增强」设置页面',
+          'launcher.menuSettingsUnavailable': '布局服务尚未就绪，请稍后重试',
+          'launcher.menuReset': '重置启动器布局',
+          'launcher.menuResetHint': '清空自定义排序与分组，恢复宿主默认顺序',
+          'launcher.menuResetDone': '启动器布局已重置',
           'launcher.count': '{count} 个面板',
           'launcher.renameHint': '点击重命名',
           'launcher.dissolve': '解散分组',
@@ -683,9 +689,15 @@
           'launcher.menuInstallHint': 'Open the plugin install panel',
           'launcher.menuInstallUnavailable': 'The install panel is not loaded yet; open the Plugins page once first',
           'launcher.contextMenuLabel': 'Right-click action menu',
-          'launcher.contextMenuHint': 'Right-click the sidebar launcher to open an action menu (empty by default)',
+          'launcher.contextMenuHint': 'Right-click the sidebar launcher to open its action menu (Open 能力增强 / Reset layout)',
           'launcher.menuInstallLabel': 'Add an "Install plugin" entry',
           'launcher.menuInstallEntryHint': 'Adds the plugin install panel to the action menu; requires the right-click action menu',
+          'launcher.menuSettings': 'Open Power-Up settings',
+          'launcher.menuSettingsHint': 'Open the 能力增强 settings page',
+          'launcher.menuSettingsUnavailable': 'The layout service is not ready yet; try again in a moment',
+          'launcher.menuReset': 'Reset launcher layout',
+          'launcher.menuResetHint': 'Clear custom order and folders, restoring host order',
+          'launcher.menuResetDone': 'Launcher layout reset',
           'launcher.count': '{count} panels',
           'launcher.renameHint': 'Click to rename',
           'launcher.dissolve': 'Ungroup',
@@ -1073,7 +1085,9 @@
       const DEFAULT_SETTINGS = {
         contextMenu: true,
         launcher: true,
-        launcherContextMenu: false,
+        // On by default: the launcher ships its own two entries, so right-click
+        // always does something instead of looking broken on a fresh install.
+        launcherContextMenu: true,
         launcherMenuInstall: false,
         sessionSwitch: true,
         jobStop: true,
@@ -1126,9 +1140,11 @@
         return {
           contextMenu,
           launcher: raw.launcher !== false,
-          launcherContextMenu: raw.launcherContextMenu === true,
+          // Off only when the document explicitly says so; a fresh profile and
+          // an older document without the key both get the menu.
+          launcherContextMenu: raw.launcherContextMenu !== false,
           // A stored install entry with the menu off cannot open; normalize it off.
-          launcherMenuInstall: raw.launcherContextMenu === true && raw.launcherMenuInstall === true,
+          launcherMenuInstall: raw.launcherContextMenu !== false && raw.launcherMenuInstall === true,
           sessionSwitch: raw.sessionSwitch !== false,
           jobStop: raw.jobStop !== false,
           update: raw.update !== false,
@@ -1914,6 +1930,10 @@
         const menuEnabled = typeof options.menuEnabled === 'function' ? options.menuEnabled : () => false;
         /** Extra entries for the action menu, contributed by optional sub-features. */
         const menuEntries = typeof options.menuEntries === 'function' ? options.menuEntries : () => [];
+        /** Shared registry of entries contributed by optional sub-features. */
+        const menuRegistry = options.menuRegistry instanceof Map ? options.menuRegistry : null;
+        /** Open the 能力增强 page (the menu's "settings" entry). */
+        const openSettings = typeof options.openSettings === 'function' ? options.openSettings : () => false;
 
         let nav = null;
         let docObserver = null;
@@ -2526,10 +2546,76 @@
           closeActionMenu();
         }
 
+        /**
+         * Collect the entries the menu should show right now: the built-in
+         * launcher actions first, then whatever optional sub-features
+         * contributed (via the registry Map and the `menuEntries` hook).
+         * Built-ins mean the menu is never empty, so right-click always does
+         * something instead of silently doing nothing.
+         * @returns {Array<object>} normalized entry records
+         */
+        function currentMenuEntries() {
+          const collected = [];
+          const push = (entry) => {
+            if (entry === null || typeof entry !== 'object') return;
+            if (typeof entry.id !== 'string' || entry.id === '') return;
+            if (typeof entry.run !== 'function') return;
+            if (collected.some((existing) => existing.id === entry.id)) return;
+            collected.push(entry);
+          };
+          for (const entry of builtinMenuEntries()) push(entry);
+          if (menuRegistry !== null) {
+            for (const entry of menuRegistry.values()) push(entry);
+          }
+          try {
+            const extra = menuEntries();
+            if (Array.isArray(extra)) for (const entry of extra) push(entry);
+          } catch (error) {
+            warn('launcher menu entries failed:', error);
+          }
+          return collected;
+        }
+
+        /** The always-available launcher actions. */
+        function builtinMenuEntries() {
+          return [
+            {
+              id: 'open-settings',
+              label: t('launcher.menuSettings'),
+              hint: t('launcher.menuSettingsHint'),
+              run: () => {
+                if (openSettings() !== true) toastMessage(t('launcher.menuSettingsUnavailable'));
+              },
+            },
+            {
+              id: 'reset-layout',
+              label: t('launcher.menuReset'),
+              hint: t('launcher.menuResetHint'),
+              run: () => {
+                resetLauncherLayout();
+                toastMessage(t('launcher.menuResetDone'));
+              },
+            },
+          ];
+        }
+
+        /** Forget the saved order/folders and re-apply host order. */
+        function resetLauncherLayout() {
+          state = { order: [], groups: {} };
+          pendingLoad = false;
+          try {
+            writeRaw('');
+          } catch (error) {
+            warn('launcher layout could not be cleared:', error);
+          }
+          closePopup();
+          sync();
+        }
+
         /** Open the launcher action menu at a pointer position. */
         function openActionMenu(x, y) {
           if (!hasDocument()) return;
-          const entries = [...menuEntries()];
+          const entries = currentMenuEntries();
           if (entries.length === 0) return;
           closeActionMenu();
           const element = document.createElement('div');
@@ -2537,12 +2623,29 @@
           element.setAttribute('role', 'menu');
           element.setAttribute('aria-label', t('launcher.menuTitle'));
           for (const entry of entries) {
-            if (entry === null || typeof entry !== 'object' || typeof entry.id !== 'string' || typeof entry.run !== 'function') continue;
+            if (entry.separator === true) {
+              const sep = document.createElement('div');
+              sep.className = 'dsh-powerup-action-menu-sep';
+              sep.setAttribute('role', 'separator');
+              element.appendChild(sep);
+              continue;
+            }
             const item = document.createElement('button');
             item.type = 'button';
             item.className = 'dsh-powerup-action-menu-item';
             item.setAttribute('role', 'menuitem');
-            if (typeof entry.label === 'string' && entry.label !== '') item.textContent = entry.label;
+            if (typeof entry.id === 'string' && entry.id !== '') item.setAttribute('data-powerup-menu-entry', entry.id);
+            if (typeof entry.icon === 'string' && entry.icon !== '') {
+              const icon = document.createElement('span');
+              icon.className = 'dsh-powerup-action-menu-icon';
+              icon.setAttribute('aria-hidden', 'true');
+              icon.innerHTML = entry.icon;
+              item.appendChild(icon);
+            }
+            const label = document.createElement('span');
+            label.className = 'dsh-powerup-action-menu-label';
+            label.textContent = typeof entry.label === 'string' && entry.label !== '' ? entry.label : entry.id;
+            item.appendChild(label);
             if (typeof entry.hint === 'string' && entry.hint !== '') {
               item.setAttribute('title', entry.hint);
               item.setAttribute('aria-label', entry.hint);
@@ -3394,6 +3497,8 @@
             collectHostTiles,
             detectWide,
             rowOpensMenu,
+            currentMenuEntries,
+            resetLauncherLayout,
           },
         };
       }
@@ -3481,6 +3586,15 @@
             }
             return entries;
           },
+          menuRegistry: launcherMenuEntries,
+          openSettings: () => {
+            const layout = ctx.get('layout');
+            if (layout !== undefined && layout !== null && typeof layout.selectPanel === 'function') {
+              layout.selectPanel('powerup');
+              return true;
+            }
+            return false;
+          },
         });
         ctx.effect(() => {
           core.start();
@@ -3492,7 +3606,6 @@
         }, 'dsh-powerup: sidebar launcher');
         return core;
       }
-
       // ------------------------------------------------------------------
       // Session-scoped bridge
       // ------------------------------------------------------------------
@@ -4605,7 +4718,20 @@ nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid]:hover [cl
 .dsh-powerup-folder-item-ghost .dsh-powerup-folder-item-glyph svg{width:20px;height:20px}
 .dsh-powerup-folder-item-ghost .dsh-powerup-folder-item-label{display:block;width:100%;max-width:100%;color:var(--dsw-alias-label-secondary);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsh-powerup-folder-item-ghost .dsh-powerup-folder-item-remove{display:none}
-@media (prefers-reduced-motion:reduce){nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid],.dsh-powerup-folder,.dsh-powerup-synth,.dsh-powerup-folder-pop,.dsh-powerup-drag-ghost,.dsh-powerup-drop-line{transition:none}}
+/* Right-click action menu. Without these rules the menu element is a plain
+   block at the end of <body>: full viewport width, static position, no panel
+   background — it looked like nothing opened at all. */
+.dsh-powerup-action-menu{position:fixed;z-index:1800;box-sizing:border-box;display:flex;flex-direction:column;min-width:196px;max-width:min(300px,calc(100vw - 20px));padding:4px;border:0;border-radius:var(--dsw-radius-lg,10px);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent);--dsw-elevation-stroke-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);font-size:12.5px;line-height:1.4;pointer-events:auto;outline:none;animation:dsh-powerup-action-menu-in .12s ease-out}
+@keyframes dsh-powerup-action-menu-in{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+.dsh-powerup-action-menu-item{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:12.5px;line-height:30px;text-align:left;white-space:nowrap;cursor:pointer}
+.dsh-powerup-action-menu-item:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-3))}
+.dsh-powerup-action-menu-item:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
+.dsh-powerup-action-menu-item:disabled{color:var(--dsw-alias-label-tertiary);opacity:.55;cursor:default}
+.dsh-powerup-action-menu-icon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:var(--dsw-alias-label-tertiary)}
+.dsh-powerup-action-menu-item:hover:not(:disabled) .dsh-powerup-action-menu-icon{color:var(--dsw-alias-label-primary)}
+.dsh-powerup-action-menu-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dsh-powerup-action-menu-sep{height:1px;margin:4px 6px;background:var(--dsw-alias-border-l1)}
+@media (prefers-reduced-motion:reduce){nav.dsh-powerup-launcher.dsh-powerup-launcher-wide>[data-powerup-grid],.dsh-powerup-folder,.dsh-powerup-synth,.dsh-powerup-folder-pop,.dsh-powerup-drag-ghost,.dsh-powerup-drop-line,.dsh-powerup-action-menu{transition:none;animation:none}}
 `;
 
       const CSS = `
