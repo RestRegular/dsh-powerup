@@ -63,9 +63,12 @@ import { createStepReadTool } from './lib/step-tool.js';
 import { createProgressManager } from './lib/progress-manager.js';
 import { buildAskPrompt, cleanAskText, directAsk, generateTitle } from './lib/direct-ask.js';
 import {
+  ASK_LIMITS,
   DIRECT_ASK_HISTORY_FILE,
+  clampAskLimit,
   createDirectAskHistoryStore,
   normalizeAskHistory,
+  resolveAskLimits,
 } from './lib/direct-ask-history.js';
 import {
   createQuickRepliesStore,
@@ -804,17 +807,32 @@ async function handle(req, res, ctx) {
   }
 
   if (op === 'direct-ask-history') {
+    // The two caps live in the browser settings, so every request carries them
+    // and the Host clamps whatever arrives before it touches the document.
+    // In a POST body `conversations` is the archive array itself, so the caps
+    // travel under their own names there; the GET query string uses the plain
+    // names. Both spellings are accepted and clamped.
+    const limitsOf = (source) => resolveAskLimits({
+      conversations: source?.conversationsLimit ?? source?.conversations,
+      turns: source?.turnsLimit ?? source?.turns,
+    });
+    // Seeded from the query string (GET) and replaced by the body (POST).
+    let currentLimits = limitsOf({
+      conversations: url.searchParams.get('conversations'),
+      turns: url.searchParams.get('turns'),
+    });
     const store = createDirectAskHistoryStore({
       file: storePath(DIRECT_ASK_HISTORY_FILE_NAME),
       readFile: readFileSync,
       writeFile: writeFileSync,
       mkdir: mkdirSync,
       dirname,
+      limits: () => currentLimits,
     });
     if (req.method === 'GET') {
       try {
         const state = store.read();
-        sendJson(res, { ok: true, ...state });
+        sendJson(res, { ok: true, ...state, limits: currentLimits });
       } catch (error) {
         sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500);
       }
@@ -828,6 +846,7 @@ async function handle(req, res, ctx) {
         sendJson(res, { ok: false, error: String(error?.message ?? error) }, 400);
         return;
       }
+      currentLimits = limitsOf(body);
       const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
       // A session id is only needed to touch one session's open conversation;
       // an archive-only write (the legacy browser migration) carries none.
@@ -842,7 +861,7 @@ async function handle(req, res, ctx) {
         // ordering and the per-conversation titles).
         const current = body?.action === 'clear' ? null : body?.current;
         const state = store.save(sessionId, current, body?.conversations);
-        sendJson(res, { ok: true, ...state });
+        sendJson(res, { ok: true, ...state, limits: currentLimits });
       } catch (error) {
         sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500);
       }
@@ -1508,6 +1527,9 @@ export const __test = {
   PROGRESS_REQUIREMENTS_FILE,
   PROGRESS_HISTORY_FILE,
   DIRECT_ASK_HISTORY_FILE_NAME,
+  ASK_LIMITS,
+  clampAskLimit,
+  resolveAskLimits,
   QUICK_REPLIES_FILE,
   QUICK_REPLIES_ENABLED_FILE,
   QUICK_REPLIES_PROMPT_SECTION,

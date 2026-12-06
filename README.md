@@ -571,7 +571,11 @@ different browser and a profile move; only finished exchanges are written
 excerpts attached as context are kept by name only. The browser copy written by
 older releases is migrated into that file on first open. The title bar carries
 only the title, the new-chat "+" and the close button — no explanatory
-one-liner. Messages appear immediately as pending bubbles; answers are
+one-liner. Two caps in the card's **More** section control how much is kept:
+**saved conversations** (1–500, default 30) and **turns per conversation**
+(1–2000, default 200). Both are enforced on the Host as well as in the browser,
+so the newest records win and a lowered cap trims the file immediately.
+Messages appear immediately as pending bubbles; answers are
 **rendered as Markdown**; failures render inline.
 Prior turns are flattened into a single user message per call, avoiding the
 "LLM_FAILED" error on the second message. "+" starts a new chat. This is

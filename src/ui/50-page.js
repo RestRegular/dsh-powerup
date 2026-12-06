@@ -350,6 +350,8 @@
             detail: h('div', { className: 'dsh-powerup-card-detail' },
               settingRow('directAsk', settings.directAsk !== false, t('page.directAskToggle'), t('page.directAskToggleHint')),
               settingRow('directAskAutoTitle', settings.directAskAutoTitle === true, t('page.directAskAutoTitle'), t('page.directAskAutoTitleHint')),
+              numberRow('directAskHistoryLimit', settings.directAskHistoryLimit, t('page.directAskHistoryLimit'), t('page.directAskHistoryLimitHint'), 1, 500),
+              numberRow('directAskTurnsLimit', settings.directAskTurnsLimit, t('page.directAskTurnsLimit'), t('page.directAskTurnsLimitHint'), 1, 2000),
             ),
           }),
           featureCard('workspacePrompts', TagIcon, 'page.promptsTitle', 'page.promptsBrief', { howKey: 'page.promptsHow', descKey: 'page.promptsDesc' }),

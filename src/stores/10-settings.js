@@ -23,9 +23,26 @@
         quickRepliesMode: 'tool',
         directAsk: true,
         directAskAutoTitle: false,
+        directAskHistoryLimit: 30,
+        directAskTurnsLimit: 200,
         oneClickEnable: true,
         oneClickRestart: true,
       };
+
+      /** Allowed ranges for the two light-Q&A history caps (mirrors the Host). */
+      const ASK_LIMIT_RANGES = {
+        directAskHistoryLimit: { min: 1, max: 500, fallback: 30 },
+        directAskTurnsLimit: { min: 1, max: 2000, fallback: 200 },
+      };
+
+      /** Clamp one cap to its range, falling back on a non-numeric value. */
+      function clampAskSetting(key, value) {
+        const range = ASK_LIMIT_RANGES[key];
+        if (range === undefined) return 0;
+        const number = Number(value);
+        if (!Number.isFinite(number)) return range.fallback;
+        return Math.min(range.max, Math.max(range.min, Math.floor(number)));
+      }
 
       function readSettings() {
         try {
@@ -60,6 +77,8 @@
               quickRepliesMode: parsed.quickRepliesMode === 'text' ? 'text' : 'tool',
               directAsk: parsed.directAsk !== false,
               directAskAutoTitle: parsed.directAskAutoTitle === true,
+              directAskHistoryLimit: clampAskSetting('directAskHistoryLimit', parsed.directAskHistoryLimit),
+              directAskTurnsLimit: clampAskSetting('directAskTurnsLimit', parsed.directAskTurnsLimit),
               oneClickEnable: parsed.oneClickEnable !== false,
               oneClickRestart: parsed.oneClickRestart !== false,
             };
@@ -79,6 +98,13 @@
 
       function setSettings(patch) {
         settingsValue = { ...settingsValue, ...patch };
+        // Both caps are user-entered numbers: clamp them at the write, so a
+        // hand-edited localStorage value cannot leave the store inconsistent.
+        for (const key of Object.keys(ASK_LIMIT_RANGES)) {
+          if (Object.prototype.hasOwnProperty.call(patch, key)) {
+            settingsValue[key] = clampAskSetting(key, patch[key]);
+          }
+        }
         // Coupled sub-features: disabling the launcher right-click menu also
         // disables every entry contributed to it (the install entry), since a
         // menu that never opens cannot host them.

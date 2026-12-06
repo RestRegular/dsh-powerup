@@ -5,15 +5,18 @@ import { dirname, join } from 'node:path';
 import fs from 'node:fs';
 
 import {
+  ASK_LIMITS,
   ASK_CONVERSATIONS_LIMIT,
   ASK_HISTORY_VERSION,
   ASK_TURNS_LIMIT,
   DIRECT_ASK_HISTORY_FILE,
+  clampAskLimit,
   createDirectAskHistoryStore,
   normalizeAskConversation,
   normalizeAskConversations,
   normalizeAskHistory,
   normalizeAskTurn,
+  resolveAskLimits,
 } from '../lib/direct-ask-history.js';
 
 // --- turn normalization ----------------------------------------------------
@@ -57,6 +60,33 @@ const list = normalizeAskConversations([
 assert.deepEqual(list.map((c) => c.id), ['c-1', 'c-2']);
 assert.equal(normalizeAskConversations(Array.from({ length: ASK_CONVERSATIONS_LIMIT + 4 },
   (_, i) => ({ id: `c-${i}`, turns: [{ question: 'q', answer: 'a' }] }))).length, ASK_CONVERSATIONS_LIMIT);
+
+// --- user-tunable caps -----------------------------------------------------
+// The defaults stay what they were; a caller-supplied cap overrides both.
+assert.equal(clampAskLimit('conversations', 0), ASK_LIMITS.conversations.min, 'a cap below the range is lifted to the minimum');
+assert.equal(clampAskLimit('conversations', 10_000), ASK_LIMITS.conversations.max, 'a cap above the range is clamped to the maximum');
+assert.equal(clampAskLimit('conversations', 42), 42);
+assert.equal(clampAskLimit('conversations', 12.7), 12, 'a cap is floored to a whole number');
+assert.equal(clampAskLimit('conversations', 'abc'), ASK_LIMITS.conversations.fallback, 'a non-numeric cap falls back to the default');
+assert.equal(clampAskLimit('turns', undefined), ASK_TURNS_LIMIT);
+assert.deepEqual(resolveAskLimits(null), { conversations: ASK_CONVERSATIONS_LIMIT, turns: ASK_TURNS_LIMIT });
+assert.deepEqual(resolveAskLimits({ conversations: 3, turns: 5 }), { conversations: 3, turns: 5 });
+assert.deepEqual(resolveAskLimits({ conversations: 0, turns: 99_999 }), { conversations: 1, turns: 2000 },
+  'a resolved pair is clamped to the allowed ranges');
+
+const tight = { conversations: 2, turns: 3 };
+const threeTurns = normalizeAskConversation({
+  turns: Array.from({ length: 6 }, (_, i) => ({ question: `q${i}`, answer: `a${i}` })),
+}, tight);
+assert.equal(threeTurns.turns.length, 3, 'a custom turn cap keeps only the newest turns');
+assert.equal(threeTurns.turns[2].question, 'q5');
+assert.equal(normalizeAskConversation({ turns: [{ question: 'q', answer: 'a' }] }, 1).turns.length, 1,
+  'a bare number is accepted as the turn cap');
+assert.equal(normalizeAskConversations(Array.from({ length: 5 }, (_, i) => ({
+  id: `c-${i}`, turns: [{ question: 'q', answer: 'a' }],
+})), tight).length, 2, 'a custom archive cap keeps only the newest conversations');
+assert.equal(normalizeAskHistory({ conversations: [{ id: 'c-1', turns: [{ question: 'q', answer: 'a' }] }] }, tight)
+  .conversations.length, 1, 'the document normalizer honours the caps too');
 
 // --- whole document --------------------------------------------------------
 const empty = normalizeAskHistory(null);
@@ -105,6 +135,27 @@ assert.deepEqual(cleared.conversations.map((c) => c.id), ['c-2'], 'clearing one 
 fs.writeFileSync(file, '{not json', 'utf8');
 assert.deepEqual(store.read().conversations, []);
 assert.equal(store.save('s1', null).current.s1, undefined, 'a save over a broken file rewrites a valid document');
+
+// A store built with a limits getter applies it on every call, so a settings
+// change reaches the file without rebuilding the store.
+let liveLimits = { conversations: 30, turns: 200 };
+const tuned = createDirectAskHistoryStore({
+  file,
+  readFile: fs.readFileSync,
+  writeFile: fs.writeFileSync,
+  mkdir: fs.mkdirSync,
+  dirname,
+  limits: () => liveLimits,
+});
+liveLimits = { conversations: 2, turns: 2 };
+const tunedState = tuned.save('s2', {
+  id: 'c-t',
+  turns: Array.from({ length: 5 }, (_, i) => ({ question: `q${i}`, answer: `a${i}` })),
+}, Array.from({ length: 5 }, (_, i) => ({ id: `c-${i}`, turns: [{ question: 'q', answer: 'a' }] })));
+assert.equal(tunedState.current.s2.turns.length, 2, 'the live cap trims an open conversation on save');
+assert.equal(tunedState.conversations.length, 2, 'the live cap trims the archive on save');
+liveLimits = { conversations: 30, turns: 200 };
+assert.equal(tuned.read().current.s2.turns.length, 2, 'a cap raised later does not resurrect trimmed turns');
 
 rmSync(dir, { recursive: true, force: true });
 console.log('direct-ask-history: ok');

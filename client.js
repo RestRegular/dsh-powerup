@@ -98,7 +98,7 @@
       const requirementCreateDraft = { workspaceId: null, title: '', text: '', scope: 'current' };
       /** Fallback bucket when the hero cannot resolve an owning workspace yet. */
       const UNSCOPED_WORKSPACE = '__unscoped__';
-      const VERSION = '0.19.23';
+      const VERSION = '0.19.24';
       const MENU_GAP = 8;
       const MENU_WIDTH = 248;
       /** Reference scheme understood by the Host's `powerup_step_read` tool. */
@@ -485,6 +485,10 @@
           'page.directAskToggleHint': '关闭后底部输入区不再显示该按钮。',
           'page.directAskAutoTitle': '自动生成会话标题',
           'page.directAskAutoTitleHint': '开启后，新对话会用第一个问题让大模型生成简短标题（仅一条短请求，严格限制 token）；关闭则用第一句问题作标题。标题都可随时手动修改。',
+          'page.directAskHistoryLimit': '历史对话条数上限',
+          'page.directAskHistoryLimitHint': '历史记录里最多保留多少个已归档对话（1–500，默认 30），超出后丢弃最旧的。',
+          'page.directAskTurnsLimit': '单对话轮数上限',
+          'page.directAskTurnsLimitHint': '每个对话最多保留多少轮问答（1–2000，默认 200），超出后丢弃最早的轮次。',
           'directAsk.label': '直接问答',
           'directAsk.hint': '不启动 Agent，直接问模型（无工具/技能）',
           'directAsk.title': '轻量问答',
@@ -943,6 +947,10 @@
           'page.directAskToggleHint': 'When off, the composer button is hidden.',
           'page.directAskAutoTitle': 'Generate conversation titles',
           'page.directAskAutoTitleHint': 'When on, a new chat asks the model for a short title from the first message (one small, token-capped request). When off, the first question is used. Titles are always editable.',
+          'page.directAskHistoryLimit': 'Saved conversations',
+          'page.directAskHistoryLimitHint': 'How many archived conversations to keep (1–500, default 30). The oldest are dropped first.',
+          'page.directAskTurnsLimit': 'Turns per conversation',
+          'page.directAskTurnsLimitHint': 'How many question/answer turns each conversation keeps (1–2000, default 200). The oldest are dropped first.',
           'directAsk.label': 'Direct ask',
           'directAsk.hint': 'Ask the model without an Agent (no tools or skills)',
           'directAsk.title': 'Direct ask',
@@ -1074,9 +1082,26 @@
         quickRepliesMode: 'tool',
         directAsk: true,
         directAskAutoTitle: false,
+        directAskHistoryLimit: 30,
+        directAskTurnsLimit: 200,
         oneClickEnable: true,
         oneClickRestart: true,
       };
+
+      /** Allowed ranges for the two light-Q&A history caps (mirrors the Host). */
+      const ASK_LIMIT_RANGES = {
+        directAskHistoryLimit: { min: 1, max: 500, fallback: 30 },
+        directAskTurnsLimit: { min: 1, max: 2000, fallback: 200 },
+      };
+
+      /** Clamp one cap to its range, falling back on a non-numeric value. */
+      function clampAskSetting(key, value) {
+        const range = ASK_LIMIT_RANGES[key];
+        if (range === undefined) return 0;
+        const number = Number(value);
+        if (!Number.isFinite(number)) return range.fallback;
+        return Math.min(range.max, Math.max(range.min, Math.floor(number)));
+      }
 
       function readSettings() {
         try {
@@ -1111,6 +1136,8 @@
               quickRepliesMode: parsed.quickRepliesMode === 'text' ? 'text' : 'tool',
               directAsk: parsed.directAsk !== false,
               directAskAutoTitle: parsed.directAskAutoTitle === true,
+              directAskHistoryLimit: clampAskSetting('directAskHistoryLimit', parsed.directAskHistoryLimit),
+              directAskTurnsLimit: clampAskSetting('directAskTurnsLimit', parsed.directAskTurnsLimit),
               oneClickEnable: parsed.oneClickEnable !== false,
               oneClickRestart: parsed.oneClickRestart !== false,
             };
@@ -1130,6 +1157,13 @@
 
       function setSettings(patch) {
         settingsValue = { ...settingsValue, ...patch };
+        // Both caps are user-entered numbers: clamp them at the write, so a
+        // hand-edited localStorage value cannot leave the store inconsistent.
+        for (const key of Object.keys(ASK_LIMIT_RANGES)) {
+          if (Object.prototype.hasOwnProperty.call(patch, key)) {
+            settingsValue[key] = clampAskSetting(key, patch[key]);
+          }
+        }
         // Coupled sub-features: disabling the launcher right-click menu also
         // disables every entry contributed to it (the install entry), since a
         // menu that never opens cannot host them.
@@ -10138,11 +10172,53 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       const ASK_HISTORY_LEGACY_KEY = 'dsh-powerup:directask:history:v1';
 
       /**
+       * The two user-facing caps, read from the settings store on every call so
+       * a change on the Power-Up page applies without reloading the module.
+       * The Host clamps them again; this only keeps both sides saying the same
+       * thing.
+       * @returns {{conversations: number, turns: number}}
+       */
+      function askHistoryLimits() {
+        const settings = getSettings();
+        return {
+          conversations: settings.directAskHistoryLimit,
+          turns: settings.directAskTurnsLimit,
+        };
+      }
+
+      /**
        * The mirror. `rev` is bumped on every write so a component effect can
        * depend on it (the object identity itself never changes).
        */
       const askHistoryState = { loaded: false, rev: 0, current: {}, conversations: [] };
       const askHistoryListeners = new Set();
+
+      /**
+       * Trim a document to the current caps. The Host does the same on every
+       * read and write; doing it here too keeps the optimistic mirror and the
+       * file from disagreeing while a save is in flight.
+       * @param {{current?: object, conversations?: object[]}} payload
+       * @returns {{current: object, conversations: object[]}}
+       */
+      function capAskHistory(payload) {
+        const limits = askHistoryLimits();
+        const trim = (conversation) => {
+          if (conversation === null || typeof conversation !== 'object') return conversation;
+          const turns = Array.isArray(conversation.turns) ? conversation.turns : [];
+          return turns.length > limits.turns
+            ? { ...conversation, turns: turns.slice(-limits.turns) }
+            : conversation;
+        };
+        const current = {};
+        for (const [sessionId, conversation] of Object.entries(payload?.current ?? {})) {
+          current[sessionId] = trim(conversation);
+        }
+        const list = Array.isArray(payload?.conversations) ? payload.conversations : [];
+        return {
+          current,
+          conversations: list.slice(0, limits.conversations).map(trim),
+        };
+      }
 
       function emitAskHistory() {
         for (const fn of [...askHistoryListeners]) {
@@ -10152,9 +10228,13 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
 
       /** Adopt a Host payload (or a locally computed one) into the mirror. */
       function applyAskHistory(payload) {
-        askHistoryState.current = payload !== null && typeof payload?.current === 'object' && payload.current !== null
-          ? payload.current : {};
-        askHistoryState.conversations = Array.isArray(payload?.conversations) ? payload.conversations : [];
+        const capped = capAskHistory({
+          current: payload !== null && typeof payload?.current === 'object' && payload.current !== null
+            ? payload.current : {},
+          conversations: Array.isArray(payload?.conversations) ? payload.conversations : [],
+        });
+        askHistoryState.current = capped.current;
+        askHistoryState.conversations = capped.conversations;
         askHistoryState.loaded = true;
         askHistoryState.rev += 1;
         emitAskHistory();
@@ -10196,7 +10276,11 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         }
         askHistoryLoad = (async () => {
           try {
-            const response = await fetch(ASK_HISTORY_API, { headers: { accept: 'application/json' } });
+            // The caps travel with the read, so the Host trims the document to
+            // exactly what this browser is configured to keep.
+            const limits = askHistoryLimits();
+            const query = `?conversations=${encodeURIComponent(limits.conversations)}&turns=${encodeURIComponent(limits.turns)}`;
+            const response = await fetch(ASK_HISTORY_API + query, { headers: { accept: 'application/json' } });
             const body = await response.json();
             if (body?.ok === true) {
               applyAskHistory(body);
@@ -10236,6 +10320,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
        */
       async function saveAskHistory(sessionId, current, conversations) {
         const key = typeof sessionId === 'string' ? sessionId : '';
+        const limits = askHistoryLimits();
         const nextCurrent = { ...askHistoryState.current };
         if (current === null) delete nextCurrent[key];
         else if (current !== undefined) nextCurrent[key] = current;
@@ -10250,8 +10335,10 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             headers: { 'content-type': 'application/json', accept: 'application/json' },
             body: JSON.stringify({
               sessionId: key,
-              ...(current === undefined ? {} : { current }),
               conversations: Array.isArray(conversations) ? conversations : undefined,
+              conversationsLimit: limits.conversations,
+              turnsLimit: limits.turns,
+              ...(current === undefined ? {} : { current }),
             }),
           });
           const body = await response.json();
@@ -10277,6 +10364,19 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         }, []);
         return askHistoryState;
       }
+
+      // A cap change on the Power-Up page trims what this browser already holds
+      // and writes the trimmed document back, so the file matches the setting
+      // right away instead of waiting for the next exchange.
+      let lastAskLimits = askHistoryLimits();
+      subscribeSettings(() => {
+        const limits = askHistoryLimits();
+        if (limits.conversations === lastAskLimits.conversations && limits.turns === lastAskLimits.turns) return;
+        lastAskLimits = limits;
+        if (!askHistoryState.loaded) return;
+        applyAskHistory({ current: askHistoryState.current, conversations: askHistoryState.conversations });
+        void saveAskHistory('', undefined, askHistoryState.conversations);
+      });
       /** Find the composer seat DOM node for a session (stable DSH data attributes). */
       function findComposerSeat(sessionId) {
         if (typeof document === 'undefined' || document === null) return null;
@@ -12434,6 +12534,8 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             detail: h('div', { className: 'dsh-powerup-card-detail' },
               settingRow('directAsk', settings.directAsk !== false, t('page.directAskToggle'), t('page.directAskToggleHint')),
               settingRow('directAskAutoTitle', settings.directAskAutoTitle === true, t('page.directAskAutoTitle'), t('page.directAskAutoTitleHint')),
+              numberRow('directAskHistoryLimit', settings.directAskHistoryLimit, t('page.directAskHistoryLimit'), t('page.directAskHistoryLimitHint'), 1, 500),
+              numberRow('directAskTurnsLimit', settings.directAskTurnsLimit, t('page.directAskTurnsLimit'), t('page.directAskTurnsLimitHint'), 1, 2000),
             ),
           }),
           featureCard('workspacePrompts', TagIcon, 'page.promptsTitle', 'page.promptsBrief', { howKey: 'page.promptsHow', descKey: 'page.promptsDesc' }),
@@ -13834,6 +13936,8 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           saveAskHistory,
           readLegacyAskHistory,
           dropLegacyAskHistory,
+          askHistoryLimits,
+          ASK_LIMIT_RANGES,
           writeComposerDraft,
           borrowComposerDraft,
           returnComposerDraft,

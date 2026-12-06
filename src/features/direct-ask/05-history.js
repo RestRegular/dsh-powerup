@@ -13,11 +13,53 @@
       const ASK_HISTORY_LEGACY_KEY = 'dsh-powerup:directask:history:v1';
 
       /**
+       * The two user-facing caps, read from the settings store on every call so
+       * a change on the Power-Up page applies without reloading the module.
+       * The Host clamps them again; this only keeps both sides saying the same
+       * thing.
+       * @returns {{conversations: number, turns: number}}
+       */
+      function askHistoryLimits() {
+        const settings = getSettings();
+        return {
+          conversations: settings.directAskHistoryLimit,
+          turns: settings.directAskTurnsLimit,
+        };
+      }
+
+      /**
        * The mirror. `rev` is bumped on every write so a component effect can
        * depend on it (the object identity itself never changes).
        */
       const askHistoryState = { loaded: false, rev: 0, current: {}, conversations: [] };
       const askHistoryListeners = new Set();
+
+      /**
+       * Trim a document to the current caps. The Host does the same on every
+       * read and write; doing it here too keeps the optimistic mirror and the
+       * file from disagreeing while a save is in flight.
+       * @param {{current?: object, conversations?: object[]}} payload
+       * @returns {{current: object, conversations: object[]}}
+       */
+      function capAskHistory(payload) {
+        const limits = askHistoryLimits();
+        const trim = (conversation) => {
+          if (conversation === null || typeof conversation !== 'object') return conversation;
+          const turns = Array.isArray(conversation.turns) ? conversation.turns : [];
+          return turns.length > limits.turns
+            ? { ...conversation, turns: turns.slice(-limits.turns) }
+            : conversation;
+        };
+        const current = {};
+        for (const [sessionId, conversation] of Object.entries(payload?.current ?? {})) {
+          current[sessionId] = trim(conversation);
+        }
+        const list = Array.isArray(payload?.conversations) ? payload.conversations : [];
+        return {
+          current,
+          conversations: list.slice(0, limits.conversations).map(trim),
+        };
+      }
 
       function emitAskHistory() {
         for (const fn of [...askHistoryListeners]) {
@@ -27,9 +69,13 @@
 
       /** Adopt a Host payload (or a locally computed one) into the mirror. */
       function applyAskHistory(payload) {
-        askHistoryState.current = payload !== null && typeof payload?.current === 'object' && payload.current !== null
-          ? payload.current : {};
-        askHistoryState.conversations = Array.isArray(payload?.conversations) ? payload.conversations : [];
+        const capped = capAskHistory({
+          current: payload !== null && typeof payload?.current === 'object' && payload.current !== null
+            ? payload.current : {},
+          conversations: Array.isArray(payload?.conversations) ? payload.conversations : [],
+        });
+        askHistoryState.current = capped.current;
+        askHistoryState.conversations = capped.conversations;
         askHistoryState.loaded = true;
         askHistoryState.rev += 1;
         emitAskHistory();
@@ -71,7 +117,11 @@
         }
         askHistoryLoad = (async () => {
           try {
-            const response = await fetch(ASK_HISTORY_API, { headers: { accept: 'application/json' } });
+            // The caps travel with the read, so the Host trims the document to
+            // exactly what this browser is configured to keep.
+            const limits = askHistoryLimits();
+            const query = `?conversations=${encodeURIComponent(limits.conversations)}&turns=${encodeURIComponent(limits.turns)}`;
+            const response = await fetch(ASK_HISTORY_API + query, { headers: { accept: 'application/json' } });
             const body = await response.json();
             if (body?.ok === true) {
               applyAskHistory(body);
@@ -111,6 +161,7 @@
        */
       async function saveAskHistory(sessionId, current, conversations) {
         const key = typeof sessionId === 'string' ? sessionId : '';
+        const limits = askHistoryLimits();
         const nextCurrent = { ...askHistoryState.current };
         if (current === null) delete nextCurrent[key];
         else if (current !== undefined) nextCurrent[key] = current;
@@ -125,8 +176,10 @@
             headers: { 'content-type': 'application/json', accept: 'application/json' },
             body: JSON.stringify({
               sessionId: key,
-              ...(current === undefined ? {} : { current }),
               conversations: Array.isArray(conversations) ? conversations : undefined,
+              conversationsLimit: limits.conversations,
+              turnsLimit: limits.turns,
+              ...(current === undefined ? {} : { current }),
             }),
           });
           const body = await response.json();
@@ -152,3 +205,16 @@
         }, []);
         return askHistoryState;
       }
+
+      // A cap change on the Power-Up page trims what this browser already holds
+      // and writes the trimmed document back, so the file matches the setting
+      // right away instead of waiting for the next exchange.
+      let lastAskLimits = askHistoryLimits();
+      subscribeSettings(() => {
+        const limits = askHistoryLimits();
+        if (limits.conversations === lastAskLimits.conversations && limits.turns === lastAskLimits.turns) return;
+        lastAskLimits = limits;
+        if (!askHistoryState.loaded) return;
+        applyAskHistory({ current: askHistoryState.current, conversations: askHistoryState.conversations });
+        void saveAskHistory('', undefined, askHistoryState.conversations);
+      });

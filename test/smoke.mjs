@@ -1680,6 +1680,27 @@ assert.ok(/function createComposerTakeover\(/u.test(source), 'direct-ask snapsho
   assert.ok(/void saveAskHistory\(sessionRef\.current, conversationRef\.current\)/u.test(source),
     'a finished exchange is written through to the Host');
   assert.ok(/askHistoryState\.rev \+= 1/u.test(source), 'every write bumps the mirror revision');
+  // Both caps are user-tunable from the Power-Up page and clamped on write.
+  assert.ok(/directAskHistoryLimit/u.test(source) && /directAskTurnsLimit/u.test(source),
+    'the two history caps are settings');
+  assert.equal(update.ASK_LIMIT_RANGES.directAskHistoryLimit.max, 500);
+  assert.equal(update.ASK_LIMIT_RANGES.directAskTurnsLimit.max, 2000);
+  assert.deepEqual(update.askHistoryLimits(), { conversations: 30, turns: 200 },
+    'the defaults match the shipped limits');
+  assert.ok(/numberRow\('directAskHistoryLimit'/u.test(source) && /numberRow\('directAskTurnsLimit'/u.test(source),
+    'both caps render as number rows in the card More section');
+  // A lowered cap trims the mirror the moment the setting changes.
+  update.setSettings({ directAskHistoryLimit: 2, directAskTurnsLimit: 3 });
+  assert.deepEqual(update.askHistoryLimits(), { conversations: 2, turns: 3 });
+  applyAskHistory({
+    current: {},
+    conversations: Array.from({ length: 5 }, (_, i) => ({
+      id: `c-${i}`, turns: Array.from({ length: 6 }, (_, j) => ({ question: `q${j}`, answer: `a${j}` })),
+    })),
+  });
+  assert.equal(askHistoryState.conversations.length, 2, 'the archive is trimmed to the conversation cap');
+  assert.equal(askHistoryState.conversations[0].turns.length, 3, 'each conversation is trimmed to the turn cap');
+  update.setSettings({ directAskHistoryLimit: 30, directAskTurnsLimit: 200 });
 
   // The legacy reader tolerates a missing/broken entry.
   assert.deepEqual(readLegacyAskHistory(), []);
@@ -1728,7 +1749,10 @@ assert.ok(/function createComposerTakeover\(/u.test(source), 'direct-ask snapsho
   askHistoryState.loaded = false;
   const loaded = await loadAskHistory(true);
   assert.equal(loaded.current['session-1'].id, 'c-1', 'the Host store is loaded');
-  assert.equal(calls[0][0], ASK_HISTORY_API);
+  // The caps travel with the read so the Host trims to this browser's settings.
+  assert.ok(calls[0][0].startsWith(`${ASK_HISTORY_API}?`), 'the read carries the two caps');
+  assert.match(calls[0][0], /[?&]conversations=30\b/u);
+  assert.match(calls[0][0], /[?&]turns=200\b/u);
   const posted = await saveAskHistory('session-1', { id: 'c-1', turns: [{ question: 'q', answer: 'a' }] }, []);
   assert.equal(posted.ok, true);
   assert.equal(calls[calls.length - 1][1], 'POST');
@@ -1838,7 +1862,8 @@ assert.ok(/'dsh-powerup-prompt-new dsh-powerup-req-create'[\s\S]{0,200}'progress
 const ALL_ON_SETTINGS = {
   contextMenu: true, launcher: true, launcherContextMenu: false, launcherMenuInstall: false, sessionSwitch: true, jobStop: true,
   update: true, locateSession: true, scrollToTop: true, themeToggle: true, themeToggleSystem: false, contentRendering: true, dualSend: false, workspacePrompts: true,
-  taskProgress: true, taskProgressCooldown: 5, quickReplies: true, quickRepliesMode: 'tool', directAsk: true, directAskAutoTitle: false, oneClickEnable: true, oneClickRestart: true,
+  taskProgress: true, taskProgressCooldown: 5, quickReplies: true, quickRepliesMode: 'tool', directAsk: true, directAskAutoTitle: false,
+  directAskHistoryLimit: 30, directAskTurnsLimit: 200, oneClickEnable: true, oneClickRestart: true,
 };
 const savedGetItem = globalThis.localStorage.getItem;
 globalThis.localStorage.getItem = () => null;
@@ -1848,12 +1873,14 @@ assert.deepEqual(update.readSettings(), { ...ALL_ON_SETTINGS, contextMenu: false
 globalThis.localStorage.getItem = () => JSON.stringify({
   contextMenu: false, launcher: false, sessionSwitch: false, jobStop: false,
   update: false, locateSession: false, scrollToTop: false, themeToggle: false, contentRendering: false, dualSend: true, workspacePrompts: false,
-  taskProgress: false, quickReplies: false, quickRepliesMode: 'text', directAsk: false, directAskAutoTitle: true, oneClickEnable: false, oneClickRestart: false,
+  taskProgress: false, quickReplies: false, quickRepliesMode: 'text', directAsk: false, directAskAutoTitle: true,
+  directAskHistoryLimit: 7, directAskTurnsLimit: 40, oneClickEnable: false, oneClickRestart: false,
 });
 assert.deepEqual(update.readSettings(), {
   contextMenu: false, launcher: false, launcherContextMenu: false, launcherMenuInstall: false, sessionSwitch: false, jobStop: false,
   update: false, locateSession: false, scrollToTop: false, themeToggle: false, themeToggleSystem: false, contentRendering: false, dualSend: true, workspacePrompts: false,
-  taskProgress: false, taskProgressCooldown: 5, quickReplies: false, quickRepliesMode: 'text', directAsk: false, directAskAutoTitle: true, oneClickEnable: false, oneClickRestart: false,
+  taskProgress: false, taskProgressCooldown: 5, quickReplies: false, quickRepliesMode: 'text', directAsk: false, directAskAutoTitle: true,
+  directAskHistoryLimit: 7, directAskTurnsLimit: 40, oneClickEnable: false, oneClickRestart: false,
 });
 globalThis.localStorage.getItem = savedGetItem;
 
@@ -2758,6 +2785,36 @@ assert.equal(cancelled, 1, 'forced action cancels the running agent before the r
     socket: { remoteAddress: '127.0.0.1' },
   }, historyGetMethod, { get: () => undefined });
   assert.equal(historyGetMethod.status, 405, 'only GET and POST are accepted');
+
+  // The two caps travel with the request and the Host clamps them, so a
+  // hand-crafted value can never ask for an unbounded document.
+  const historyTuned = fakeResponse();
+  await host.__test.handle({
+    method: 'GET', url: '/dsh-powerup/api/direct-ask-history?conversations=7&turns=9', headers: {},
+    socket: { remoteAddress: '127.0.0.1' },
+  }, historyTuned, { get: () => undefined });
+  assert.deepEqual(JSON.parse(historyTuned.body).limits, { conversations: 7, turns: 9 }, 'the caps are echoed back');
+  const historyClamped = fakeResponse();
+  await host.__test.handle({
+    method: 'GET', url: '/dsh-powerup/api/direct-ask-history?conversations=0&turns=999999', headers: {},
+    socket: { remoteAddress: '127.0.0.1' },
+  }, historyClamped, { get: () => undefined });
+  assert.deepEqual(JSON.parse(historyClamped.body).limits, { conversations: 1, turns: 2000 },
+    'an out-of-range cap is clamped on the Host');
+  const historyTunedSave = fakeResponse();
+  await host.__test.handle(
+    fakeJsonRequest('/dsh-powerup/api/direct-ask-history', {
+      sessionId: 'session-tuned',
+      conversationsLimit: 5,
+      turnsLimit: 6,
+      current: { id: 'c-t', turns: Array.from({ length: 10 }, (_, i) => ({ question: `q${i}`, answer: `a${i}` })) },
+    }),
+    historyTunedSave,
+    { get: () => undefined },
+  );
+  const tunedBody = JSON.parse(historyTunedSave.body);
+  assert.deepEqual(tunedBody.limits, { conversations: 5, turns: 6 }, 'a POST carries its own caps');
+  assert.equal(tunedBody.current['session-tuned'].turns.length, 6, 'the save trims to the posted turn cap');
 }
 
 // Prompts and mask rules live in one central ~/.dsh/dsh-powerup file holding

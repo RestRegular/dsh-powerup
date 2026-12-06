@@ -47,6 +47,8 @@
           saveAskHistory,
           readLegacyAskHistory,
           dropLegacyAskHistory,
+          askHistoryLimits,
+          ASK_LIMIT_RANGES,
           writeComposerDraft,
           borrowComposerDraft,
           returnComposerDraft,
