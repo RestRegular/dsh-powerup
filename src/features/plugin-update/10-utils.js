@@ -449,6 +449,76 @@
         return String(pkg?.name ?? '');
       }
 
+      /** The last path segment of a package name (`@scope/pkg` -> `pkg`). */
+      function packageBaseName(name) {
+        const text = String(name ?? '');
+        const slash = text.lastIndexOf('/');
+        return slash === -1 ? text : text.slice(slash + 1);
+      }
+
+      /** The last segment without a leading `dsh-` (`@scope/dsh-pocket` -> `pocket`). */
+      function packageShortName(name) {
+        return packageBaseName(name).replace(/^dsh-/u, '');
+      }
+
+      /**
+       * Resolve the bundle a launcher tile stands for.
+       *
+       * A tile carries the panel's label and its `sidebar.panellist` id, never
+       * the npm package name, and plugin authors register that id either as the
+       * full package name (`@scope/dsh-visual-browser`), as the bare package
+       * name (`dsh-disk-cleaner`) or as the short name (`versions`, `pocket`).
+       * The id is the stable structural identifier, so it is matched
+       * structurally — full name, last segment, last segment without the
+       * `dsh-` prefix — and the display title is only tried afterwards: it is
+       * user-facing copy that follows the locale, so it can differ from the
+       * sidebar label entirely (`可视化浏览器` vs `浏览器总览`).
+       *
+       * The answer drives an uninstall/reinstall of the matched package, so a
+       * match must be unique. The three structural tests are pooled into one
+       * candidate set rather than tried in order: a weaker test must not win
+       * over a package that only answers a stronger one (`@other/memory`
+       * matches on its last segment while `@restregular/dsh-memory` matches
+       * only without its prefix). Several candidates — or none — return
+       * undefined and the caller falls back to the generic install card
+       * instead of guessing. Installed bundles break a tie: the menu only
+       * opens on a tile that is already on screen.
+       *
+       * @param {unknown} list bundles from `pluginManager.listBundles()`
+       * @param {{ label?: string, key?: string } | null} target
+       * @returns {object | undefined} the unique bundle, or undefined
+       */
+      function matchTileBundle(list, target) {
+        const label = typeof target?.label === 'string' ? target.label.trim() : '';
+        const key = typeof target?.key === 'string' ? target.key.trim() : '';
+        const packages = (Array.isArray(list) ? list : []).filter(
+          (pkg) => pkg !== null && typeof pkg === 'object' && typeof pkg.name === 'string',
+        );
+        /** The single member of a candidate set, or undefined when it is not unique. */
+        const only = (candidates) => {
+          if (candidates.length === 1) return candidates[0];
+          if (candidates.length === 0) return undefined;
+          const installed = candidates.filter((pkg) => pkg.installed === true);
+          return installed.length === 1 ? installed[0] : undefined;
+        };
+        if (key !== '') {
+          const structural = packages.filter(
+            (pkg) => pkg.name === key || packageBaseName(pkg.name) === key || packageShortName(pkg.name) === key,
+          );
+          const hit = only(structural);
+          if (hit !== undefined) return hit;
+          if (structural.length > 0) return undefined;
+        }
+        if (label === '') return undefined;
+        const titled = packages.filter((pkg) => packageDisplayTitle(pkg) === label);
+        if (titled.length > 0) return only(titled);
+        return only(packages.filter((pkg) => {
+          const title = pkg?.meta?.title;
+          if (title === null || typeof title !== 'object') return false;
+          return Object.values(title).some((value) => value === label);
+        }));
+      }
+
       /** The human sentence for a refused inspection. */
       function inspectReason(value, t) {
         if (value?.problem === 'already-installed') return t('update.alreadyInstalled');

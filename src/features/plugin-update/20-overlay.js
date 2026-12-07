@@ -427,11 +427,12 @@
 
         /**
          * Open the install card for the launcher tile the menu was opened on.
-         * A tile carries the panel's label and slot id, not its npm package
-         * name, so the bundle list is matched in order: package name, panel id
-         * against the package's last segment, then the display title in every
-         * language. With no tile — or no match — fall back to the spec-entry
-         * dialog, which still lets the user type the name.
+         * A tile carries the panel's label and its `sidebar.panellist` id, not
+         * its npm package name, so `matchTileBundle` resolves the bundle from
+         * that id first and only falls back to the display title. A folder tile
+         * has no panel id, so it can only be matched by label. With no tile —
+         * or no unique match — the spec-entry dialog opens instead, which still
+         * lets the user type the name.
          * @param {{ label?: string, key?: string } | null} target
          */
         const openInstallForTile = useCallback(async (target) => {
@@ -444,14 +445,7 @@
           try {
             const bundles = await manager.listBundles();
             const list = bundles.ok ? (bundles.value ?? []) : [];
-            const match = list.find((pkg) => pkg?.name === label)
-              ?? (key === '' ? undefined : list.find((pkg) => String(pkg?.name ?? '').split('/').pop() === key))
-              ?? list.find((pkg) => packageDisplayTitle(pkg) === label)
-              ?? list.find((pkg) => {
-                const title = pkg?.meta?.title;
-                if (title === null || typeof title !== 'object') return false;
-                return Object.values(title).some((value) => value === label);
-              });
+            const match = matchTileBundle(list, { label, key });
             if (match !== undefined) {
               await openFor(match.name);
               return;

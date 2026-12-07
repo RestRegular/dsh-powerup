@@ -259,7 +259,14 @@ entries other plugins add) become an icon grid instead of a one-per-row list:
   specific tile makes that entry open *that* plugin's install card — the same
   per-plugin dialog the plugin card's install icon opens — instead of a generic
   spec field. Text fields are exempt, so renaming a folder keeps the browser's
-  own menu.
+  own menu. The tile is resolved to a package by its `sidebar.panellist` id,
+  which authors write either as the full package name
+  (`@restregular/dsh-visual-browser`), as the bare name (`dsh-disk-cleaner`) or
+  as the short name (`versions`, `pocket`); the sidebar label is only used when
+  the id matches nothing (a folder has no id at all), because the label is
+  locale copy that may not equal the plugin's own title. A match must be
+  unique — two packages answering the same id fall back to the generic card
+  rather than reinstalling the wrong plugin.
 - The grid can be switched off on the 能力增强 page; order and folders survive
   the switch and are kept in `localStorage`.
 

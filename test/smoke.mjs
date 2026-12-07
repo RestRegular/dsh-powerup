@@ -2683,6 +2683,53 @@ globalThis.fetch = originalFetch;
 
 assert.equal(update.packageDisplayTitle({ name: 'x', meta: { title: 'Widget' } }), 'Widget');
 assert.equal(update.packageDisplayTitle({ name: '@acme/x' }), '@acme/x');
+assert.equal(update.packageBaseName('@restregular/dsh-visual-browser'), 'dsh-visual-browser');
+assert.equal(update.packageBaseName('dsh-disk-cleaner'), 'dsh-disk-cleaner');
+assert.equal(update.packageShortName('@restregular/dsh-pocket'), 'pocket');
+assert.equal(update.packageShortName('dsh-versions'), 'versions');
+
+// Tile -> bundle matching drives a remove-then-reinstall of the matched
+// package, so it is pinned as a pure function: the panel id (`sidebar.
+// panellist` registration) is the stable identifier and wins over the label,
+// which is locale copy. A tier answers only on a single candidate; several or
+// none fall back to the generic install card.
+const tileBundles = [
+  { name: '@restregular/dsh-visual-browser', installed: true, meta: { title: { zh: '可视化浏览器', en: 'Visual Browser' } } },
+  { name: '@restregular/dsh-versions', installed: true, meta: { title: { zh: '版本历史' } } },
+  { name: 'dsh-disk-cleaner', installed: true, meta: { title: { zh: '磁盘清理' } } },
+  { name: '@restregular/dsh-memory', installed: true, meta: { title: { zh: '记忆' } } },
+  { name: '@restregular/dsh-powerup', installed: true, meta: { title: { zh: '能力增强' } } },
+];
+const tileName = (target, list = tileBundles) => update.matchTileBundle(list, target)?.name;
+assert.equal(
+  tileName({ label: '浏览器总览', key: '@restregular/dsh-visual-browser' }),
+  '@restregular/dsh-visual-browser',
+  'a panel id written as the full package name matches (the label never would)',
+);
+assert.equal(tileName({ label: '版本历史', key: 'versions' }), '@restregular/dsh-versions', 'a short id matches the package without its scope and dsh- prefix');
+assert.equal(tileName({ label: '磁盘清理', key: 'dsh-disk-cleaner' }), 'dsh-disk-cleaner', 'a bare package-name id matches');
+assert.equal(tileName({ label: '记忆', key: 'memory' }), '@restregular/dsh-memory', 'memory registers as `memory`');
+assert.equal(tileName({ label: '能力增强', key: 'powerup' }), '@restregular/dsh-powerup');
+assert.equal(tileName({ label: '不存在的标签', key: 'nope' }), undefined, 'no structural match falls back to the generic card');
+assert.equal(tileName({ label: '可视化浏览器', key: '@restregular/dsh-visual-browser' }), '@restregular/dsh-visual-browser', 'the key outranks a mismatched label');
+// A folder tile carries no panel id, so its name is the only thing to match on.
+assert.equal(tileName({ label: '版本历史', key: '' }), '@restregular/dsh-versions', 'a folder falls back to the display title');
+assert.equal(tileName({ label: '记忆', key: '' }), '@restregular/dsh-memory', 'a folder also matches a non-current locale title');
+assert.equal(tileName({ label: 'nope', key: '' }), undefined);
+assert.equal(update.matchTileBundle(tileBundles, null), undefined, 'no tile at all is not a match');
+assert.equal(update.matchTileBundle(null, { key: 'versions' }), undefined, 'an empty bundle list is not a match');
+// Several packages can answer the same id (an author shipping both `foo` and
+// `@x/foo`); guessing would reinstall the wrong plugin, so it falls back.
+const ambiguous = [
+  { name: '@x/foo', installed: true },
+  { name: 'foo', installed: true },
+];
+assert.equal(update.matchTileBundle(ambiguous, { label: 'Foo', key: 'foo' }), undefined, 'two candidates at one tier are ambiguous');
+assert.equal(
+  update.matchTileBundle([{ name: '@x/foo' }, { name: 'foo', installed: true }], { key: 'foo' })?.name,
+  'foo',
+  'the installed copy wins over a same-named package that is not installed',
+);
 assert.equal(update.normalizeVersionInput('v1.2.3'), '1.2.3');
 assert.equal(update.normalizeVersionInput('1.2.3-beta.1'), '1.2.3-beta.1');
 assert.equal(update.normalizeVersionInput('latest'), '');
