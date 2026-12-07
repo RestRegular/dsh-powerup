@@ -2157,12 +2157,21 @@ assert.ok(/function createComposerTakeover\(/u.test(source), 'direct-ask snapsho
   };
   applyAskHistory(null);
   askHistoryState.loaded = false;
-  const loaded = await loadAskHistory(true);
+  askHistoryState.sessionId = '';
+  const loaded = await loadAskHistory('session-1', true);
   assert.equal(loaded.current['session-1'].id, 'c-1', 'the Host store is loaded');
   // The caps travel with the read so the Host trims to this browser's settings.
   assert.ok(calls[0][0].startsWith(`${ASK_HISTORY_API}?`), 'the read carries the two caps');
   assert.match(calls[0][0], /[?&]conversations=30\b/u);
   assert.match(calls[0][0], /[?&]turns=200\b/u);
+  // The read names its session, so the Host can resolve that session's
+  // workspace instead of guessing which document to open.
+  assert.match(calls[0][0], /[?&]sessionId=session-1\b/u, 'the read carries the session id');
+  assert.equal(askHistoryState.sessionId, 'session-1', 'the mirror remembers which workspace it reflects');
+  // A session switch must reload: two workspaces are two documents.
+  assert.equal((await loadAskHistory('session-2')), askHistoryState);
+  assert.match(calls[calls.length - 1][0], /[?&]sessionId=session-2\b/u, 'switching sessions reloads the mirror');
+  await loadAskHistory('session-1');
   const posted = await saveAskHistory('session-1', { id: 'c-1', turns: [{ question: 'q', answer: 'a' }] }, []);
   assert.equal(posted.ok, true);
   assert.equal(calls[calls.length - 1][1], 'POST');
@@ -3327,8 +3336,9 @@ assert.equal(cancelled, 1, 'forced action cancels the running agent before the r
   assert.equal(askEmpty.status, 400);
   assert.equal(JSON.parse(askEmpty.body).code, 'invalid-request');
 
-  // The light-Q&A history lives in the central store next to the other files,
-  // so a reload (or another browser) still finds the conversations.
+  // A session's open conversation is stored in the workspace that owns it; a
+  // session no workspace claims (and every archive write) stays central, so a
+  // reload, another browser and a profile move all still find it.
   assert.ok(storePath(host.__test.DIRECT_ASK_HISTORY_FILE_NAME).endsWith('direct-ask-history.json'));
   const historyGet = fakeResponse();
   await host.__test.handle({
@@ -3393,6 +3403,139 @@ assert.equal(cancelled, 1, 'forced action cancels the running agent before the r
   const tunedBody = JSON.parse(historyTunedSave.body);
   assert.deepEqual(tunedBody.limits, { conversations: 5, turns: 6 }, 'a POST carries its own caps');
   assert.equal(tunedBody.current['session-tuned'].turns.length, 6, 'the save trims to the posted turn cap');
+
+  // --- per-workspace storage ------------------------------------------------
+  // A session owned by a workspace reads and writes that workspace's own
+  // `.dsh/dsh-powerup/direct-ask-history.json`; the archive stays central.
+  const workspaceDir = mkdtempSync(path.join(tmpdir(), 'powerup-ws-'));
+  const workspaceId = 'ws-test';
+  const workspaceCtx = {
+    get: (name) => (name === 'workspaceRegistry'
+      ? {
+        list: () => [{
+          id: workspaceId,
+          path: workspaceDir,
+          title: 'test',
+          sessionIds: ['session-in-ws'],
+        }],
+      }
+      : undefined),
+  };
+  const wsFile = path.join(workspaceDir, '.dsh', 'dsh-powerup', 'direct-ask-history.json');
+  assert.equal(
+    host.__test.workspaceStorePath(workspaceCtx, 'session-in-ws', host.__test.DIRECT_ASK_HISTORY_FILE_NAME),
+    wsFile,
+    'a session resolves to its own workspace directory',
+  );
+  assert.equal(
+    host.__test.workspaceStorePath(workspaceCtx, 'session-elsewhere', host.__test.DIRECT_ASK_HISTORY_FILE_NAME),
+    storePath(host.__test.DIRECT_ASK_HISTORY_FILE_NAME),
+    'a session no workspace owns falls back to the central store',
+  );
+  const wsSave = fakeResponse();
+  await host.__test.handle(
+    fakeJsonRequest('/dsh-powerup/api/direct-ask-history', {
+      sessionId: 'session-in-ws',
+      current: { id: 'c-ws', title: 'ws chat', turns: [{ question: 'q', answer: 'a' }] },
+    }),
+    wsSave,
+    workspaceCtx,
+  );
+  assert.equal(wsSave.status, 200);
+  assert.ok(existsSync(wsFile), 'the open conversation is written into the workspace');
+  assert.equal(JSON.parse(fs.readFileSync(wsFile, 'utf8')).current['session-in-ws'].title, 'ws chat');
+  // The data directory carries its own ignore rule: several repositories do not
+  // ignore `.dsh/`, and a transcript must never become a commit.
+  const wsIgnore = path.join(workspaceDir, '.dsh', 'dsh-powerup', '.gitignore');
+  assert.ok(existsSync(wsIgnore), 'the workspace store writes its own .gitignore');
+  assert.match(fs.readFileSync(wsIgnore, 'utf8'), /^\*$/mu, 'the ignore rule covers every file in the directory');
+  const wsIgnoreBefore = fs.readFileSync(wsIgnore, 'utf8');
+  const wsSaveAgain = fakeResponse();
+  await host.__test.handle(
+    fakeJsonRequest('/dsh-powerup/api/direct-ask-history', {
+      sessionId: 'session-in-ws',
+      current: { id: 'c-ws', title: 'ws chat 2', turns: [{ question: 'q', answer: 'a' }] },
+    }),
+    wsSaveAgain,
+    workspaceCtx,
+  );
+  assert.equal(fs.readFileSync(wsIgnore, 'utf8'), wsIgnoreBefore, 'an existing .gitignore is never overwritten');
+  // The central file must not gain that session.
+  const centralDoc = JSON.parse(fs.readFileSync(storePath(host.__test.DIRECT_ASK_HISTORY_FILE_NAME), 'utf8'));
+  assert.equal(centralDoc.current['session-in-ws'], undefined, 'the workspace copy does not leak into the central file');
+  // A GET for that session reads it back from the workspace, not from central.
+  const wsGet = fakeResponse();
+  await host.__test.handle({
+    method: 'GET',
+    url: '/dsh-powerup/api/direct-ask-history?sessionId=session-in-ws',
+    headers: {},
+    socket: { remoteAddress: '127.0.0.1' },
+  }, wsGet, workspaceCtx);
+  assert.equal(JSON.parse(wsGet.body).current['session-in-ws'].title, 'ws chat 2', 'a GET reads the workspace document');
+
+  // --- one-time distribution ------------------------------------------------
+  // Pre-0.19.34 releases kept every session centrally; the first request moves
+  // each owned session into its workspace and leaves the archive behind.
+  const distHome = mkdtempSync(path.join(tmpdir(), 'powerup-dist-'));
+  const distWorkspace = mkdtempSync(path.join(tmpdir(), 'powerup-dist-ws-'));
+  const distFile = path.join(distWorkspace, '.dsh', 'dsh-powerup', 'direct-ask-history.json');
+  const distCtx = {
+    get: (name) => (name === 'workspaceRegistry'
+      ? { list: () => [{ id: 'ws-dist', path: distWorkspace, sessionIds: ['session-owned'] }] }
+      : undefined),
+  };
+  const savedHomeForDist = process.env.DSH_HOME;
+  process.env.DSH_HOME = distHome;
+  try {
+    const centralDist = path.join(distHome, 'dsh-powerup', 'direct-ask-history.json');
+    fs.mkdirSync(path.dirname(centralDist), { recursive: true });
+    fs.writeFileSync(centralDist, JSON.stringify({
+      version: 2,
+      current: {
+        'session-owned': { id: 'c-owned', title: 'owned', turns: [{ question: 'q', answer: 'a' }] },
+        'session-orphan': { id: 'c-orphan', title: 'orphan', turns: [{ question: 'q2', answer: 'a2' }] },
+      },
+      conversations: [{ id: 'c-arch', title: 'archived', turns: [{ question: 'q3', answer: 'a3' }] }],
+    }, null, 2), 'utf8');
+    const distGet = fakeResponse();
+    await host.__test.handle({
+      method: 'GET', url: '/dsh-powerup/api/direct-ask-history?sessionId=session-owned', headers: {},
+      socket: { remoteAddress: '127.0.0.1' },
+    }, distGet, distCtx);
+    const distBody = JSON.parse(distGet.body);
+    assert.equal(distBody.current['session-owned'].title, 'owned', 'the owned session is visible from its workspace');
+    assert.ok(existsSync(distFile), 'distribution wrote the workspace document');
+    const wsDoc = JSON.parse(fs.readFileSync(distFile, 'utf8'));
+    assert.equal(wsDoc.current['session-owned'].id, 'c-owned', 'the owned session moved into the workspace');
+    assert.equal(wsDoc.current['session-orphan'], undefined, 'an unowned session stays central');
+    assert.deepEqual(wsDoc.conversations, [], 'the archive is not copied into a workspace');
+    // A workspace file that already carried its own archive is folded into the
+    // shared one instead of being dropped.
+    assert.equal(distBody.conversations.length, 1, 'the shared archive survives distribution');
+    // The unowned session survives, so nothing was dropped by the move.
+    const afterDoc = JSON.parse(fs.readFileSync(centralDist, 'utf8'));
+    assert.equal(afterDoc.current['session-orphan'].id, 'c-orphan', 'an unowned session is left in the central store');
+    assert.equal(afterDoc.current['session-owned'], undefined, 'a moved session is removed from the central store');
+    assert.equal(afterDoc.conversations.length, 1, 'the archive stays central');
+    assert.equal(distBody.conversations.length, 1, 'every workspace lists the shared archive');
+    // The marker stops a second pass, and the archive is readable from any
+    // other workspace without duplicating it.
+    assert.ok(existsSync(centralDist + '.distributed'), 'the distribution leaves a marker');
+    const otherGet = fakeResponse();
+    await host.__test.handle({
+      method: 'GET', url: '/dsh-powerup/api/direct-ask-history?sessionId=session-unknown', headers: {},
+      socket: { remoteAddress: '127.0.0.1' },
+    }, otherGet, distCtx);
+    assert.equal(JSON.parse(otherGet.body).conversations.length, 1, 'another workspace sees the same archive');
+    assert.equal(JSON.parse(otherGet.body).current['session-orphan'].id, 'c-orphan',
+      'an unowned session still reads back from the central store');
+  } finally {
+    if (savedHomeForDist === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = savedHomeForDist;
+    rmSync(distHome, { recursive: true, force: true });
+    rmSync(distWorkspace, { recursive: true, force: true });
+  }
+  rmSync(workspaceDir, { recursive: true, force: true });
 }
 
 // Prompts and mask rules live in one central ~/.dsh/dsh-powerup file holding

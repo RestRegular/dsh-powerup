@@ -605,12 +605,18 @@ close. It supports **continuous multi-turn Q&A** with **Chat**
 and **History** tabs. History is stored per **conversation**, each with an
 inline-editable title; a settings toggle can generate that title from the first
 message via one tiny, token-capped request. Both the open conversation and the
-archive are **persisted on disk**, in the central 能力增强 store
-(`~/.dsh/dsh-powerup/direct-ask-history.json`), so they survive a reload, a
-different browser and a profile move; only finished exchanges are written
+archive are **persisted on disk**, so they survive a reload, a different browser
+and a profile move. The open conversation of a session lives in the workspace
+that owns it (`<workspace>/.dsh/dsh-powerup/direct-ask-history.json`), so the
+Q&A of a project travels with that project; a session no workspace claims keeps
+living in the central 能力增强 store (`~/.dsh/dsh-powerup/direct-ask-history.json`),
+and the shared archive stays there for every workspace — an archived
+conversation carries no session or workspace id, so copying it per workspace
+would fork the History tab. A one-time pass moves the records older releases
+wrote centrally into their workspaces; only finished exchanges are written
 (a streaming or failed turn never reloads as a stuck bubble), and the file
 excerpts attached as context are kept by name only. The browser copy written by
-older releases is migrated into that file on first open. The title bar carries
+older releases is migrated into that store on first open. The title bar carries
 only the title, the new-chat "+" and the close button — no explanatory
 one-liner. Two caps in the card's **More** section control how much is kept:
 **saved conversations** (1–500, default 30) and **turns per conversation**

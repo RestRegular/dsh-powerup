@@ -166,10 +166,11 @@
         }));
         /**
          * Archived conversations, newest first: [{id, title, at, turns}].
-         * They live in the Host store under `~/.dsh/dsh-powerup`, so they
-         * survive reloads, other browsers and profile moves.
+         * The open chat of this session lives in its workspace's
+         * `.dsh/dsh-powerup`, the shared archive in `~/.dsh/dsh-powerup`, so
+         * both survive reloads, other browsers and profile moves.
          */
-        const askHistory = useAskHistory();
+        const askHistory = useAskHistory(sessionId);
         const history = askHistory.conversations;
         const [editingTitle, setEditingTitle] = useState(false);
         const [titleDraft, setTitleDraft] = useState('');
@@ -259,21 +260,32 @@
         // bumps the mirror revision — never overwrites what the user is reading.
         const adoptedRef = useRef({ sessionId: '', done: false });
         useEffect(() => {
-          if (!askHistory.loaded) return;
           const id = sessionRef.current;
           if (typeof id !== 'string' || id === '') return;
           const adopted = adoptedRef.current;
           if (adopted.done && adopted.sessionId === id) return;
-          // The user already exchanged something before the store answered:
-          // that is this session's live chat, so never replace it with disk.
-          if (!adopted.done && conversationRef.current.turns.length > 0) {
-            adoptedRef.current = { sessionId: id, done: true };
-            return;
-          }
           // Leaving a session: flush its open chat under its own id first, so a
           // switch can never strand the turns of the session we are leaving.
-          if (adopted.done && adopted.sessionId !== '' && conversationRef.current.turns.length > 0) {
-            void saveAskHistory(adopted.sessionId, conversationRef.current);
+          // Each workspace holds its own document now, so the panel then waits
+          // for the mirror to be reloaded for the new session before adopting.
+          if (adopted.sessionId !== '' && adopted.sessionId !== id) {
+            if (conversationRef.current.turns.length > 0) {
+              void saveAskHistory(adopted.sessionId, conversationRef.current);
+            }
+            adoptedRef.current = { sessionId: id, done: false };
+            const fresh = { id: `c-${Date.now()}`, title: '', turns: [], at: Date.now() };
+            conversationRef.current = fresh;
+            setConversation(fresh);
+            return;
+          }
+          // The mirror still reflects another workspace: adopting it would show
+          // that workspace's conversation under this session.
+          if (!askHistory.loaded || askHistory.sessionId !== id) return;
+          // The user already exchanged something before the store answered:
+          // that is this session's live chat, so never replace it with disk.
+          if (conversationRef.current.turns.length > 0) {
+            adoptedRef.current = { sessionId: id, done: true };
+            return;
           }
           adoptedRef.current = { sessionId: id, done: true };
           const saved = askHistory.current[id];

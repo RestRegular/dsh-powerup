@@ -21,7 +21,10 @@
  *                                         to the session log or blocks the turn)
  *   GET  /dsh-powerup/api/direct-ask-history → the persisted light-Q&A
  *                                         conversations (one open per session
- *                                         plus the shared archive)
+ *                                         plus the shared archive); `?sessionId=`
+ *                                         picks the workspace whose open
+ *                                         conversation is read, while the archive
+ *                                         always comes from the central store
  *   POST /dsh-powerup/api/direct-ask-history → saves or clears them, so the
  *                                         panel survives reloads and profiles
  *   tool powerup_step_read             → resolves a `dsh-step:` reference
@@ -68,6 +71,7 @@ import { createProgressManager } from './lib/progress-manager.js';
 import { buildAskPrompt, cleanAskText, directAsk, generateTitle } from './lib/direct-ask.js';
 import {
   ASK_LIMITS,
+  ASK_HISTORY_VERSION,
   DIRECT_ASK_HISTORY_FILE,
   clampAskLimit,
   createDirectAskHistoryStore,
@@ -135,6 +139,13 @@ const DIRECT_ASK_HISTORY_FILE_NAME = DIRECT_ASK_HISTORY_FILE;
 const SETTINGS_FILE_NAME = SETTINGS_FILE;
 /** Legacy relative location inside a workspace, used only for migration. */
 const LEGACY_STORE_DIR = join('.dsh', 'dsh-powerup');
+/**
+ * Per-workspace state directory. It happens to be the same path older releases
+ * used before the central store existed, which is why `LEGACY_STORE_DIR` still
+ * names it in the migration code: the two spellings must stay identical, but
+ * they mean different things (one reads, one writes).
+ */
+const WORKSPACE_STORE_DIR = LEGACY_STORE_DIR;
 
 /** The moment this Host process started; a profile file newer than it may await a restart. */
 const HOST_STARTED_AT = Date.now() - process.uptime() * 1000;
@@ -600,6 +611,61 @@ function promptStorePath() {
   return storePath(PROMPTS_FILE);
 }
 
+/**
+ * The workspace that owns one session, resolved through the live registry.
+ * `list()` is synchronous and already filtered by the canonical-cwd index, so
+ * this is cheap enough to call per request. Returns undefined when no workspace
+ * claims the session (a fresh session, or a workspace that was deleted).
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {string} sessionId
+ * @returns {{id?: string, path?: string} | undefined}
+ */
+function workspaceOfSession(ctx, sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') return undefined;
+  try {
+    const registry = ctx?.get?.('workspaceRegistry');
+    const list = typeof registry?.list === 'function' ? registry.list() : [];
+    for (const workspace of Array.isArray(list) ? list : []) {
+      if (workspace === null || typeof workspace !== 'object') continue;
+      if (!Array.isArray(workspace.sessionIds)) continue;
+      if (workspace.sessionIds.indexOf(sessionId) === -1) continue;
+      if (typeof workspace.path !== 'string' || workspace.path === '') continue;
+      return workspace;
+    }
+  } catch {
+    /* The registry is optional; an unavailable one falls back to the store. */
+  }
+  return undefined;
+}
+
+/**
+ * Absolute path of one session's workspace-local state file. Sessions no
+ * workspace owns keep living in the central store, so a brand-new session never
+ * writes into a directory nobody asked about and nothing is ever lost.
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {string} sessionId
+ * @param {string} fileName
+ * @returns {string}
+ */
+function workspaceStorePath(ctx, sessionId, fileName) {
+  const workspace = workspaceOfSession(ctx, sessionId);
+  if (workspace === undefined) return storePath(fileName);
+  return join(workspace.path, WORKSPACE_STORE_DIR, fileName);
+}
+
+/**
+ * Where the light-Q&A history of one session lives: its workspace's
+ * `.dsh/dsh-powerup/direct-ask-history.json`, or the central store for a
+ * session no workspace owns (and for the archive-only legacy write, which
+ * carries no session id at all).
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {string} sessionId
+ * @returns {string}
+ */
+function askHistoryPath(ctx, sessionId) {
+  return workspaceStorePath(ctx, sessionId, DIRECT_ASK_HISTORY_FILE_NAME);
+}
+
 /** Read one JSON object from disk; a missing or invalid file becomes an empty object. */
 function readJsonObject(filePath) {
   try {
@@ -657,6 +723,147 @@ function migrateLegacyStore(ctx, fileName) {
 /** Read one workspace's prompts from disk; a missing file is an empty list. */
 function readPromptStore(filePath) {
   return readJsonStore(filePath);
+}
+
+/** Read one light-Q&A document; a missing or broken file reads as empty history. */
+function readAskHistoryDoc(filePath, limits) {
+  try {
+    return normalizeAskHistory(JSON.parse(readFileSync(filePath, 'utf8')), limits);
+  } catch {
+    return normalizeAskHistory(null, limits);
+  }
+}
+
+/** Write one light-Q&A document, creating its directory first. */
+function writeAskHistoryDoc(filePath, doc) {
+  guardWorkspaceStore(filePath);
+  mkdirSync(dirname(filePath), { recursive: true });
+  writeFileSync(filePath, JSON.stringify(doc, null, 2) + '\n', 'utf8');
+}
+
+/**
+ * Keep a workspace's state directory out of that workspace's repository.
+ *
+ * Writing into `<workspace>/.dsh/dsh-powerup` puts Q&A transcripts — questions,
+ * answers and the names of files attached as context — inside a directory that
+ * several repositories do not ignore. A `.gitignore` next to the data is the
+ * only guard that travels with it: it works whatever the repository root's rules
+ * say, and it never overrides an explicit negation the user wrote there.
+ * @param {string} filePath the state file about to be written
+ */
+function guardWorkspaceStore(filePath) {
+  const directory = dirname(filePath);
+  if (directory === dirname(storePath(DIRECT_ASK_HISTORY_FILE_NAME))) return;
+  const ignore = join(directory, '.gitignore');
+  if (existsSync(ignore)) return;
+  try {
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(ignore, [
+      '# Local Power-Up state (light-Q&A history): never commit transcripts.',
+      '*',
+      '',
+    ].join('\n'), 'utf8');
+  } catch {
+    /* A read-only workspace still gets its data; the write just stays visible. */
+  }
+}
+
+/**
+ * One-time distribution of the central light-Q&A document into each session's
+ * workspace. Before per-workspace storage, every session's open conversation
+ * lived in `~/.dsh/dsh-powerup/direct-ask-history.json`; this moves each entry
+ * to the workspace that owns its session, so the panel keeps showing it.
+ *
+ * The archive (`conversations`) has no owner — a stored conversation carries no
+ * session or workspace id — so it stays in the central file and the read path
+ * merges it in for every workspace. That keeps one archive instead of a copy per
+ * workspace, and archiving in one workspace never duplicates into another.
+ *
+ * The marker records that the pass ran, so it is written only once something was
+ * actually resolved: a request that arrives before the registry is ready moves
+ * nothing and must retry rather than strand every record. A session no workspace
+ * owns legitimately stays central, so it never blocks the marker — `adoptAskHistory`
+ * picks it up if a workspace claims it later.
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {{conversations: number, turns: number}} limits
+ */
+function distributeAskHistory(ctx, limits) {
+  const central = storePath(DIRECT_ASK_HISTORY_FILE_NAME);
+  const marker = central + '.distributed';
+  if (existsSync(marker)) return;
+  const doc = readAskHistoryDoc(central, limits);
+  /** @type {Map<string, Record<string, object>>} */
+  const buckets = new Map();
+  const leftBehind = {};
+  /** One shared archive, newest first; a workspace copy folds into it. */
+  const archive = doc.conversations.slice();
+  let moved = 0;
+  let folded = 0;
+  for (const [sessionId, conversation] of Object.entries(doc.current)) {
+    const file = askHistoryPath(ctx, sessionId);
+    if (file === central) {
+      leftBehind[sessionId] = conversation;
+      continue;
+    }
+    if (!buckets.has(file)) buckets.set(file, {});
+    buckets.get(file)[sessionId] = conversation;
+    moved += 1;
+  }
+  for (const [file, current] of buckets) {
+    const existing = readAskHistoryDoc(file, limits);
+    const merged = { ...existing, current: { ...existing.current } };
+    for (const [sessionId, conversation] of Object.entries(current)) {
+      // A workspace file that already holds this session is the newer copy.
+      if (merged.current[sessionId] === undefined) merged.current[sessionId] = conversation;
+    }
+    // A workspace document that already carried an archive is folded into the
+    // shared one: there is exactly one archive, and it must not be dropped.
+    for (const conversation of existing.conversations) {
+      if (conversation?.id === undefined) continue;
+      if (archive.some((item) => item?.id === conversation.id)) continue;
+      archive.push(conversation);
+      folded += 1;
+    }
+    merged.conversations = [];
+    writeAskHistoryDoc(file, merged);
+  }
+  if (moved > 0 || folded > 0) {
+    writeAskHistoryDoc(central, {
+      version: ASK_HISTORY_VERSION,
+      current: leftBehind,
+      conversations: archive,
+    });
+  }
+  if (moved > 0 || Object.keys(doc.current).length === 0) {
+    mkdirSync(dirname(marker), { recursive: true });
+    writeFileSync(marker, new Date().toISOString() + '\n', 'utf8');
+  }
+}
+
+/**
+ * Move one session's open conversation out of the central store and into the
+ * workspace that now owns it. Covers the case the one-time pass cannot: a
+ * session written centrally while no workspace claimed it (a brand-new session,
+ * or a workspace registered after the pass ran). Cheap enough for the request
+ * path — one file read per side, and only when the workspace copy is missing.
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {string} sessionId
+ * @param {{conversations: number, turns: number}} limits
+ */
+function adoptAskHistory(ctx, sessionId, limits) {
+  if (typeof sessionId !== 'string' || sessionId === '') return;
+  const central = storePath(DIRECT_ASK_HISTORY_FILE_NAME);
+  const file = askHistoryPath(ctx, sessionId);
+  if (file === central) return;
+  const owned = readAskHistoryDoc(file, limits);
+  if (owned.current[sessionId] !== undefined) return;
+  const centralDoc = readAskHistoryDoc(central, limits);
+  const conversation = centralDoc.current[sessionId];
+  if (conversation === undefined) return;
+  owned.current[sessionId] = conversation;
+  writeAskHistoryDoc(file, owned);
+  delete centralDoc.current[sessionId];
+  writeAskHistoryDoc(central, centralDoc);
 }
 
 /**
@@ -853,8 +1060,25 @@ async function handle(req, res, ctx) {
       conversations: url.searchParams.get('conversations'),
       turns: url.searchParams.get('turns'),
     });
-    const store = createDirectAskHistoryStore({
-      file: storePath(DIRECT_ASK_HISTORY_FILE_NAME),
+    // Each session's open conversation lives in the workspace that owns it, so
+    // the document is resolved per request. The archive stays central: a stored
+    // conversation carries no session or workspace id, so a per-workspace copy
+    // would fork it and the History tab would differ per workspace.
+    const centralFile = storePath(DIRECT_ASK_HISTORY_FILE_NAME);
+    const openStoreFor = (sessionId) => {
+      const file = askHistoryPath(ctx, sessionId);
+      guardWorkspaceStore(file);
+      return createDirectAskHistoryStore({
+        file,
+        readFile: readFileSync,
+        writeFile: writeFileSync,
+        mkdir: mkdirSync,
+        dirname,
+        limits: () => currentLimits,
+      });
+    };
+    const archiveStore = () => createDirectAskHistoryStore({
+      file: centralFile,
       readFile: readFileSync,
       writeFile: writeFileSync,
       mkdir: mkdirSync,
@@ -863,8 +1087,21 @@ async function handle(req, res, ctx) {
     });
     if (req.method === 'GET') {
       try {
-        const state = store.read();
-        sendJson(res, { ok: true, ...state, limits: currentLimits });
+        const sessionId = (url.searchParams.get('sessionId') ?? '').trim();
+        // Move the pre-0.19.34 central records into their workspaces once.
+        distributeAskHistory(ctx, currentLimits);
+        // A session that only became owned after that pass still moves.
+        adoptAskHistory(ctx, sessionId, currentLimits);
+        const open = openStoreFor(sessionId).read();
+        const archive = archiveStore().read().conversations;
+        sendJson(res, {
+          ok: true,
+          version: ASK_HISTORY_VERSION,
+          current: open.current,
+          // The archive is shared, so every workspace lists the same History.
+          conversations: archive.length > 0 ? archive : open.conversations,
+          limits: currentLimits,
+        });
       } catch (error) {
         sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500);
       }
@@ -892,8 +1129,21 @@ async function handle(req, res, ctx) {
         // only replaced when the client sends an explicit list (it owns the
         // ordering and the per-conversation titles).
         const current = body?.action === 'clear' ? null : body?.current;
-        const state = store.save(sessionId, current, body?.conversations);
-        sendJson(res, { ok: true, ...state, limits: currentLimits });
+        distributeAskHistory(ctx, currentLimits);
+        adoptAskHistory(ctx, sessionId, currentLimits);
+        // The open conversation goes to the session's workspace; the archive is
+        // written to the central file, so archiving here is visible everywhere.
+        const state = openStoreFor(sessionId).save(sessionId, current, undefined);
+        const archive = Array.isArray(body?.conversations)
+          ? archiveStore().save('', undefined, body.conversations).conversations
+          : archiveStore().read().conversations;
+        sendJson(res, {
+          ok: true,
+          version: ASK_HISTORY_VERSION,
+          current: state.current,
+          conversations: archive,
+          limits: currentLimits,
+        });
       } catch (error) {
         sendJson(res, { ok: false, error: String(error?.message ?? error) }, 500);
       }
@@ -1502,8 +1752,17 @@ export const __test = {
   promptStorePath,
   readPromptStore,
   storePath,
+  workspaceStorePath,
+  workspaceOfSession,
+  askHistoryPath,
+  distributeAskHistory,
+  adoptAskHistory,
+  guardWorkspaceStore,
+  readAskHistoryDoc,
+  writeAskHistoryDoc,
   readJsonStore,
   migrateLegacyStore,
+  WORKSPACE_STORE_DIR,
   PROMPTS_FILE,
   MASK_RULES_FILE,
   HOST_STARTED_AT,

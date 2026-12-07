@@ -10957,11 +10957,13 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       // ------------------------------------------------------------------
       // Direct ask: persisted conversation history
       //
-      // The light Q&A conversations live on the Host, in the central store
-      // directory (`~/.dsh/dsh-powerup/direct-ask-history.json`), so they
-      // survive a reload, another browser and a profile move. The browser cache
-      // below is only a mirror: it makes the panel paint instantly and keeps
-      // the feature usable for this session when the Host is unreachable.
+      // The light Q&A conversations live on the Host: a session's open chat is
+      // stored in the workspace that owns it (`<workspace>/.dsh/dsh-powerup/
+      // direct-ask-history.json`), while the shared archive stays in the central
+      // store (`~/.dsh/dsh-powerup/direct-ask-history.json`) because an archived
+      // conversation carries no session or workspace id. The browser cache below
+      // is only a mirror: it makes the panel paint instantly and keeps the
+      // feature usable for this session when the Host is unreachable.
       // ------------------------------------------------------------------
       /** Host route holding the open conversation per session + the archive. */
       const ASK_HISTORY_API = '/dsh-powerup/api/direct-ask-history';
@@ -10987,7 +10989,14 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
        * The mirror. `rev` is bumped on every write so a component effect can
        * depend on it (the object identity itself never changes).
        */
-      const askHistoryState = { loaded: false, rev: 0, current: {}, conversations: [] };
+      const askHistoryState = {
+        loaded: false,
+        rev: 0,
+        /** Session whose workspace the mirror currently reflects. */
+        sessionId: '',
+        current: {},
+        conversations: [],
+      };
       const askHistoryListeners = new Set();
 
       /**
@@ -11058,28 +11067,40 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
 
       /** One in-flight GET, shared by every mounted panel. */
       let askHistoryLoad = null;
+      /** The session id the in-flight GET was issued for. */
+      let askHistoryLoadKey = null;
 
       /**
        * Load the persisted conversations from the Host.
+       * @param {string} [sessionId] the session whose workspace is being read;
+       *   the Host resolves it to that workspace's document. Omitted only when
+       *   the caller has no session yet, which reads the central fallback.
        * @param {boolean} [force] reload even when a cached copy exists
        * @returns {Promise<object>} the mirror
        */
-      function loadAskHistory(force) {
-        if (askHistoryState.loaded && force !== true) return Promise.resolve(askHistoryState);
-        if (askHistoryLoad !== null) return askHistoryLoad;
+      function loadAskHistory(sessionId, force) {
+        const key = typeof sessionId === 'string' ? sessionId : '';
+        // The mirror reflects one session's workspace at a time, so switching
+        // sessions reloads even when a copy is already cached.
+        const current = askHistoryState.loaded && askHistoryState.sessionId === key;
+        if (current && force !== true) return Promise.resolve(askHistoryState);
+        if (askHistoryLoad !== null && askHistoryLoadKey === key) return askHistoryLoad;
         if (typeof fetch !== 'function') {
           applyAskHistory(null);
           return Promise.resolve(askHistoryState);
         }
+        askHistoryLoadKey = key;
         askHistoryLoad = (async () => {
           try {
             // The caps travel with the read, so the Host trims the document to
             // exactly what this browser is configured to keep.
             const limits = askHistoryLimits();
-            const query = `?conversations=${encodeURIComponent(limits.conversations)}&turns=${encodeURIComponent(limits.turns)}`;
+            const query = `?conversations=${encodeURIComponent(limits.conversations)}&turns=${encodeURIComponent(limits.turns)}`
+              + (key === '' ? '' : `&sessionId=${encodeURIComponent(key)}`);
             const response = await fetch(ASK_HISTORY_API + query, { headers: { accept: 'application/json' } });
             const body = await response.json();
             if (body?.ok === true) {
+              askHistoryState.sessionId = key;
               applyAskHistory(body);
               // Nothing stored yet but a legacy browser copy exists: hand it to
               // the Host, then drop it so the migration runs exactly once.
@@ -11095,10 +11116,12 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             /* Host unavailable: keep whatever this session already has. */
           } finally {
             askHistoryLoad = null;
+            askHistoryLoadKey = null;
             // A failed load still counts as "asked": the panel then keeps
             // whatever this session already has instead of retrying forever.
             if (!askHistoryState.loaded) {
               askHistoryState.loaded = true;
+              askHistoryState.sessionId = key;
               emitAskHistory();
             }
           }
@@ -11141,8 +11164,16 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           const body = await response.json();
           if (body?.ok !== true) return null;
           // The Host is authoritative: it drops unfinished turns and re-titles
-          // an untitled conversation, so adopt its normalized copy.
-          applyAskHistory(body);
+          // an untitled conversation, so adopt its normalized copy — but only
+          // when the answer describes the document this mirror is showing. A
+          // write for another session (or the archive-only legacy migration,
+          // which carries no session at all) must never replace the open chat
+          // on screen; the shared archive is taken either way.
+          const sameDocument = key !== '' && askHistoryState.sessionId === key;
+          applyAskHistory({
+            current: sameDocument ? body.current : askHistoryState.current,
+            conversations: Array.isArray(body.conversations) ? body.conversations : askHistoryState.conversations,
+          });
           return body;
         } catch {
           /* Keep the optimistic mirror: this session still shows its history. */
@@ -11151,14 +11182,21 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       }
 
       /** Subscribe one component to the history mirror, loading it once. */
-      function useAskHistory() {
+      /**
+       * Subscribe one component to the history mirror and keep it pointed at the
+       * given session's workspace. A session switch reloads, because two
+       * sessions in different workspaces read two different documents.
+       * @param {string} [sessionId]
+       */
+      function useAskHistory(sessionId) {
+        const key = typeof sessionId === 'string' ? sessionId : '';
         const [, tick] = useState(0);
         useEffect(() => {
           const listener = () => tick((n) => n + 1);
           askHistoryListeners.add(listener);
-          void loadAskHistory();
+          void loadAskHistory(key);
           return () => askHistoryListeners.delete(listener);
-        }, []);
+        }, [key]);
         return askHistoryState;
       }
 
@@ -11342,10 +11380,11 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         }));
         /**
          * Archived conversations, newest first: [{id, title, at, turns}].
-         * They live in the Host store under `~/.dsh/dsh-powerup`, so they
-         * survive reloads, other browsers and profile moves.
+         * The open chat of this session lives in its workspace's
+         * `.dsh/dsh-powerup`, the shared archive in `~/.dsh/dsh-powerup`, so
+         * both survive reloads, other browsers and profile moves.
          */
-        const askHistory = useAskHistory();
+        const askHistory = useAskHistory(sessionId);
         const history = askHistory.conversations;
         const [editingTitle, setEditingTitle] = useState(false);
         const [titleDraft, setTitleDraft] = useState('');
@@ -11435,21 +11474,32 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         // bumps the mirror revision — never overwrites what the user is reading.
         const adoptedRef = useRef({ sessionId: '', done: false });
         useEffect(() => {
-          if (!askHistory.loaded) return;
           const id = sessionRef.current;
           if (typeof id !== 'string' || id === '') return;
           const adopted = adoptedRef.current;
           if (adopted.done && adopted.sessionId === id) return;
-          // The user already exchanged something before the store answered:
-          // that is this session's live chat, so never replace it with disk.
-          if (!adopted.done && conversationRef.current.turns.length > 0) {
-            adoptedRef.current = { sessionId: id, done: true };
-            return;
-          }
           // Leaving a session: flush its open chat under its own id first, so a
           // switch can never strand the turns of the session we are leaving.
-          if (adopted.done && adopted.sessionId !== '' && conversationRef.current.turns.length > 0) {
-            void saveAskHistory(adopted.sessionId, conversationRef.current);
+          // Each workspace holds its own document now, so the panel then waits
+          // for the mirror to be reloaded for the new session before adopting.
+          if (adopted.sessionId !== '' && adopted.sessionId !== id) {
+            if (conversationRef.current.turns.length > 0) {
+              void saveAskHistory(adopted.sessionId, conversationRef.current);
+            }
+            adoptedRef.current = { sessionId: id, done: false };
+            const fresh = { id: `c-${Date.now()}`, title: '', turns: [], at: Date.now() };
+            conversationRef.current = fresh;
+            setConversation(fresh);
+            return;
+          }
+          // The mirror still reflects another workspace: adopting it would show
+          // that workspace's conversation under this session.
+          if (!askHistory.loaded || askHistory.sessionId !== id) return;
+          // The user already exchanged something before the store answered:
+          // that is this session's live chat, so never replace it with disk.
+          if (conversationRef.current.turns.length > 0) {
+            adoptedRef.current = { sessionId: id, done: true };
+            return;
           }
           adoptedRef.current = { sessionId: id, done: true };
           const saved = askHistory.current[id];
