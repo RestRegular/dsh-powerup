@@ -22,6 +22,33 @@
       const QUICK_REPLIES_TEXT_MESSAGE_LIMIT = 4000;
       const QUICK_REPLIES_TEXT_SEPARATOR = /[ \t]*(?:::|：：|=>)[ \t]*/u;
 
+      /**
+       * Replies whose raw sentinel block the user asked to see. The block is
+       * hidden by default (the buttons stand in for it), and this remembers
+       * the few replies where the user flipped it back on so the locate loop
+       * keeps honouring that choice across React re-renders.
+       */
+      const quickReplySourceRevealed = new Set();
+
+      /** Whether the raw block of one reply is currently shown. */
+      function isQuickReplySourceRevealed(flowKey) {
+        return typeof flowKey === 'string' && flowKey !== '' && quickReplySourceRevealed.has(flowKey);
+      }
+
+      /** Remember the user's choice for one reply. Returns the stored value. */
+      function setQuickReplySourceRevealed(flowKey, revealed) {
+        if (typeof flowKey !== 'string' || flowKey === '') return false;
+        const value = revealed === true;
+        if (value) quickReplySourceRevealed.add(flowKey);
+        else quickReplySourceRevealed.delete(flowKey);
+        return value;
+      }
+
+      /** Flip the stored choice for one reply. Returns the new value. */
+      function toggleQuickReplySourceRevealed(flowKey) {
+        return setQuickReplySourceRevealed(flowKey, !isQuickReplySourceRevealed(flowKey));
+      }
+
       /** Parse one `label :: message` line, or null when it is not one. */
       function parseQuickReplyTextLine(line) {
         const text = String(line ?? '').trim();
@@ -73,42 +100,99 @@
        * null when the user has already sent a message after that reply (the
        * options are retired by any user message, exactly like tool mode).
        *
-       * Every sentinel block in the session is hidden on the way, including
-       * older replies that already retired, so the raw fence never shows up in
-       * the transcript after the user scrolls back.
+       * Every sentinel block in the session has its visibility applied on the
+       * way — hidden by default, shown where the user asked to see the source —
+       * including older replies that already retired, so the transcript never
+       * disagrees with the toggle.
        * @param {string} sessionId
        */
       function findQuickReplyTextBlock(sessionId) {
         if (typeof document === 'undefined' || document === null) return null;
-        const rows = Array.from(document.querySelectorAll('[data-chat-flow-kind="assistant-step"]'));
+        const rows = quickReplyRows(sessionId);
         let live = null;
         for (let index = rows.length - 1; index >= 0; index -= 1) {
           const row = rows[index];
+          // Wait for the reply to finish streaming: until then the block is
+          // still being written, so hiding it would flash an empty gap.
+          const streaming = typeof row.querySelector === 'function' && row.querySelector('[data-streaming]') !== null;
+          const flowKey = row.getAttribute('data-chat-flow-key') ?? '';
+          const hit = findQuickReplyBlockInRow(row);
+          if (hit === null) continue;
+          if (streaming) continue;
+          applyQuickReplyTextVisibility(hit.block, flowKey);
+          if (live !== null) continue;
+          const options = parseQuickReplyTextOptions(hit.text);
+          if (options.length === 0) continue;
+          if (hasUserRowAfter(sessionId, row)) continue;
+          live = { block: hit.block, options, flowKey };
+        }
+        return live;
+      }
+
+      /** Every assistant reply row of one session, oldest first. */
+      function quickReplyRows(sessionId) {
+        if (typeof document === 'undefined' || document === null) return [];
+        const rows = Array.from(document.querySelectorAll('[data-chat-flow-kind="assistant-step"]'));
+        const result = [];
+        for (const row of rows) {
           const part = row.getAttribute('data-chat-group-part');
           if (part !== null && part !== 'response') continue;
           if (sessionId !== undefined && sessionId !== '') {
             const body = row.closest('[data-conversation-session]');
             if (body === null || body.getAttribute('data-conversation-session') !== sessionId) continue;
           }
-          // Wait for the reply to finish streaming: until then the block is
-          // still being written, so hiding it would flash an empty gap.
-          const streaming = typeof row.querySelector === 'function' && row.querySelector('[data-streaming]') !== null;
-          const blocks = Array.from(row.querySelectorAll('.md-code-block'));
-          for (let cursor = blocks.length - 1; cursor >= 0; cursor -= 1) {
-            const block = blocks[cursor];
-            const content = block.querySelector('[data-code-block-content]');
-            const text = content === null ? '' : content.textContent ?? '';
-            if (!isQuickReplyTextBlock(text)) continue;
-            if (streaming) continue;
-            hideQuickReplyTextBlock(block);
-            if (live !== null) continue;
-            const options = parseQuickReplyTextOptions(text);
-            if (options.length === 0) continue;
-            if (hasUserRowAfter(sessionId, row)) continue;
-            live = { block, options, flowKey: row.getAttribute('data-chat-flow-key') ?? '' };
-          }
+          result.push(row);
         }
-        return live;
+        return result;
+      }
+
+      /** The last sentinel block inside one reply row, with its raw text. */
+      function findQuickReplyBlockInRow(row) {
+        if (row === null || row === undefined || typeof row.querySelectorAll !== 'function') return null;
+        const blocks = Array.from(row.querySelectorAll('.md-code-block'));
+        for (let cursor = blocks.length - 1; cursor >= 0; cursor -= 1) {
+          const block = blocks[cursor];
+          const content = block.querySelector('[data-code-block-content]');
+          const text = content === null ? '' : content.textContent ?? '';
+          if (!isQuickReplyTextBlock(text)) continue;
+          return { block, text };
+        }
+        return null;
+      }
+
+      /**
+       * The sentinel block that belongs to the reply whose action row hosts
+       * the source toggle. `host` is that action row, or anything inside it:
+       * the row lives in the turn tail, and the reply it closes is the last
+       * assistant row of the same turn. Matching on the turn number keeps one
+       * turn's button from pointing at an older turn's block, which would
+       * otherwise happen because every turn renders its own tail.
+       * @param {Element} host
+       */
+      function findQuickReplySourceNear(host) {
+        if (host === null || host === undefined || typeof host.closest !== 'function') return null;
+        const tail = host.closest('[data-turn-tail]');
+        if (tail === null || tail === undefined) return null;
+        const turn = tail.getAttribute('data-turn-tail');
+        const body = typeof tail.closest === 'function' ? tail.closest('[data-conversation-session]') : null;
+        const sessionId = body === null || body === undefined
+          ? ''
+          : body.getAttribute('data-conversation-session') ?? '';
+        let found = null;
+        for (const row of quickReplyRows(sessionId)) {
+          const rowTurn = row.getAttribute('data-chat-turn');
+          if (turn !== null && turn !== '' && rowTurn !== null && rowTurn !== '') {
+            if (rowTurn !== turn) continue;
+          } else if (typeof tail.compareDocumentPosition === 'function'
+            && (tail.compareDocumentPosition(row) & 4) !== 0) {
+            // No turn number to match on: keep only rows before this tail.
+            continue;
+          }
+          const hit = findQuickReplyBlockInRow(row);
+          if (hit === null) continue;
+          found = { block: hit.block, flowKey: row.getAttribute('data-chat-flow-key') ?? '' };
+        }
+        return found;
       }
 
       /** Whether the user already replied after `row` (options are retired then). */
@@ -126,17 +210,24 @@
       }
 
       /**
-       * Hide the raw block from the rendered reply. React may restore the
-       * element on a re-render, so this is re-applied by the locate loop.
-       * The host wraps a fenced block in a `fenceSeat` spacer, which would
-       * otherwise leave a gap behind, so that wrapper is hidden too.
+       * Apply the user's choice for one reply to its raw block: hidden unless
+       * that reply's source is being shown. React may restore the element on a
+       * re-render, so this is re-applied by the locate loop and by the toggle
+       * button. The host wraps a fenced block in a `fenceSeat` spacer, which
+       * would otherwise leave a gap behind, so that wrapper follows along.
+       * Returns whether the block is now visible.
        * @param {Element} block
+       * @param {string} flowKey
        */
-      function hideQuickReplyTextBlock(block) {
-        if (block === null || block === undefined) return;
-        if (block.style.display === 'none') return;
-        block.setAttribute('data-powerup-quick-replies-source', '');
-        block.style.display = 'none';
+      function applyQuickReplyTextVisibility(block, flowKey) {
+        if (block === null || block === undefined) return false;
+        const revealed = isQuickReplySourceRevealed(flowKey);
+        const display = revealed ? '' : 'none';
+        if (typeof block.setAttribute === 'function') {
+          block.setAttribute('data-powerup-quick-replies-source', '');
+        }
+        if (block.style !== undefined && block.style.display !== display) block.style.display = display;
         const seat = typeof block.closest === 'function' ? block.closest('[class*="fenceSeat"]') : null;
-        if (seat !== null && seat !== undefined) seat.style.display = 'none';
+        if (seat !== null && seat !== undefined && seat.style.display !== display) seat.style.display = display;
+        return revealed;
       }

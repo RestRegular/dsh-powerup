@@ -425,6 +425,12 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
 .dsh-powerup-quick-reply-insert{flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:30px;padding:0;border:.5px solid transparent;border-radius:8px;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;cursor:pointer;transition:background .12s ease,color .12s ease,border-color .12s ease}
 .dsh-powerup-quick-reply-insert:hover{background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
 .dsh-powerup-quick-reply-insert:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+/* Source toggle in the assistant action row: same metrics as the host icons. */
+.dsh-powerup-quick-replies-source{display:inline-flex;align-items:center;justify-content:center;width:calc(28px + var(--dsh-content-font-delta,0px));height:calc(28px + var(--dsh-content-font-delta,0px));padding:6px;border:none;border-radius:var(--dsw-radius-sm,6px);background:0 0;color:var(--dsw-alias-label-tertiary);font:inherit;cursor:pointer;transition:background .12s ease,color .12s ease}
+.dsh-powerup-quick-replies-source:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
+.dsh-powerup-quick-replies-source[aria-pressed=true]{color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-secondary))}
+.dsh-powerup-quick-replies-source:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+.dsh-powerup-quick-replies-source svg{width:16px;height:16px}
 `;
 
       const PROMPTS_CSS = `

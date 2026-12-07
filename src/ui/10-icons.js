@@ -297,3 +297,30 @@
         );
       }
 
+      /** An open eye: "show the raw text of this reply". */
+      function EyeIcon({ size = 16 }) {
+        return h(Icon, { size },
+          h('path', {
+            d: 'M1.6 8s2.4-4.1 6.4-4.1S14.4 8 14.4 8s-2.4 4.1-6.4 4.1S1.6 8 1.6 8Z',
+            fill: 'none', stroke: 'currentColor', strokeWidth: '1.25', strokeLinejoin: 'round',
+          }),
+          h('circle', {
+            cx: '8', cy: '8', r: '1.9',
+            fill: 'none', stroke: 'currentColor', strokeWidth: '1.25',
+          }),
+        );
+      }
+
+      /** A struck-through eye: "hide it again". */
+      function EyeOffIcon({ size = 16 }) {
+        return h(Icon, { size },
+          h('path', {
+            d: 'M6.2 4.1A7.4 7.4 0 0 1 8 3.9c4 0 6.4 4.1 6.4 4.1a11.7 11.7 0 0 1-2.2 2.6M4.3 5.2A11.6 11.6 0 0 0 1.6 8s2.4 4.1 6.4 4.1a7.3 7.3 0 0 0 2.6-.5',
+            fill: 'none', stroke: 'currentColor', strokeWidth: '1.25', strokeLinecap: 'round', strokeLinejoin: 'round',
+          }),
+          h('path', {
+            d: 'M2.6 2.6l10.8 10.8',
+            fill: 'none', stroke: 'currentColor', strokeWidth: '1.25', strokeLinecap: 'round',
+          }),
+        );
+      }

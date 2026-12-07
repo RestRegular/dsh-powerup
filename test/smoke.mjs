@@ -247,7 +247,7 @@ assert.equal(typeof moduleExports.apply, 'function');
 assert.deepEqual(moduleExports.inject, ['slots', 'locale']);
 moduleExports.apply(ctx);
 
-assert.equal(registrations.length, 13, 'thirteen slot registrations');
+assert.equal(registrations.length, 14, 'fourteen slot registrations');
 const bySlot = new Map(registrations.map((entry) => [entry.options.name, entry]));
 for (const slot of ['sidebar.panellist', 'main', 'shell.overlay', 'conversation.session.header.utilities', 'conversation.hero.options', 'conversation.input.right', 'conversation.input.left', 'conversation.view']) {
   assert.ok(bySlot.has(slot), `registered ${slot}`);
@@ -255,6 +255,10 @@ for (const slot of ['sidebar.panellist', 'main', 'shell.overlay', 'conversation.
 assert.ok(registrations.some((entry) => entry.options.name === 'conversation.input.right' && entry.options.id === 'powerup-dual-send'), 'dual-send registered in composer');
 assert.ok(registrations.some((entry) => entry.options.name === 'conversation.input.right' && entry.options.id === 'powerup-direct-ask'), 'direct-ask button registered in the composer');
 assert.ok(registrations.some((entry) => entry.options.name === 'conversation.input.right' && entry.options.id === 'powerup-quick-replies'), 'quick replies registered in the composer');
+const sourceToggle = registrations.find((entry) => entry.options.name === 'conversation.chat.assistant-actions');
+assert.ok(sourceToggle !== undefined, 'the source toggle registers in the assistant action row');
+assert.equal(sourceToggle.options.id, 'powerup-quick-replies-source');
+assert.equal(sourceToggle.options.order, 30, 'it sits after the host copy button and the read-aloud button');
 const composerPrompt = registrations.find((entry) => entry.options.name === 'conversation.input.left');
 assert.equal(composerPrompt.options.id, 'powerup-prompts-composer', 'prompt picker is registered in the ongoing-session composer');
 assert.equal(bySlot.get('conversation.view').options.id, 'powerup-settings');
@@ -1560,7 +1564,9 @@ for (const key of ['quickReplies.insert']) {
   assert.equal(parseQuickReplyTextLine(' :: orphan'), null);
   // The rendered block is hidden and marked so the locate loop can tell it apart.
   assert.ok(/data-powerup-quick-replies-source/u.test(source), 'the parsed block is marked');
-  assert.ok(/block\.style\.display = 'none'/u.test(source), 'the parsed block is hidden from the reply');
+  assert.ok(/const display = revealed \? '' : 'none'/u.test(source),
+    'the parsed block is hidden from the reply unless its source is being shown');
+  assert.ok(/function applyQuickReplyTextVisibility\(/u.test(source), 'visibility is one shared helper');
   // One trigger only: the Agent writes the block, so the card has no sub-mode
   // selector and the retired keys are gone from both dictionaries.
   for (const key of ['page.quickRepliesMode', 'page.quickRepliesModeTool', 'page.quickRepliesModeText',
@@ -1639,6 +1645,115 @@ for (const key of ['quickReplies.insert']) {
   plainSession.appendChild(plainRow);
   document.querySelectorAll = (selector) => plainSession.querySelectorAll(selector);
   assert.equal(update.findQuickReplyTextBlock('s-3'), null, 'ordinary code blocks are left alone');
+
+  // The show/hide button lives in the assistant action row, which the host
+  // renders in the turn tail; the reply it closes is the last assistant row
+  // before that tail. Its state is per reply, so flipping one reply must not
+  // reveal another reply's block.
+  const tail = new FakeNode('div', 'turnTail');
+  tail.setAttribute('data-turn-tail', '1');
+  const actionRow = new FakeNode('div', 'actions');
+  actionRow.setAttribute('data-clock', 'end');
+  const probe = new FakeNode('span', '');
+  actionRow.appendChild(probe);
+  tail.appendChild(actionRow);
+  session.appendChild(tail);
+  document.querySelectorAll = (selector) => session.querySelectorAll(selector);
+  const near = update.findQuickReplySourceNear(probe);
+  assert.ok(near !== null, 'the action row resolves the reply that carries the block');
+  assert.equal(near.flowKey, 'flow-7');
+  assert.equal(near.block, block);
+  assert.equal(update.isQuickReplySourceRevealed('flow-7'), false, 'the source starts hidden');
+  update.findQuickReplyTextBlock('s-1');
+  assert.equal(block.style.display, 'none', 'the raw block is hidden by default');
+  assert.equal(update.toggleQuickReplySourceRevealed('flow-7'), true, 'the toggle flips one reply');
+  update.findQuickReplyTextBlock('s-1');
+  assert.equal(block.style.display, '', 'the chosen reply shows its raw block again');
+  // A second reply keeps its own state.
+  const otherBlock = makeBlock('@quick-replies\nA :: b');
+  const otherRow = new FakeNode('div', 'row');
+  otherRow.setAttribute('data-chat-flow-kind', 'assistant-step');
+  otherRow.setAttribute('data-chat-group-part', 'response');
+  otherRow.setAttribute('data-chat-flow-key', 'flow-9');
+  otherRow.appendChild(otherBlock);
+  session.appendChild(otherRow);
+  update.findQuickReplyTextBlock('s-1');
+  assert.equal(otherBlock.style.display, 'none', 'another reply stays hidden');
+  update.setQuickReplySourceRevealed('flow-7', false);
+  update.findQuickReplyTextBlock('s-1');
+  assert.equal(block.style.display, 'none', 'hiding the source puts the block back');
+  assert.equal(update.isQuickReplySourceRevealed(''), false, 'an empty key is never revealed');
+  // The button component renders a hidden probe while the reply has no block,
+  // and a labelled toggle once it does.
+  const toggleModule = update.QuickReplySourceToggle;
+  assert.equal(typeof toggleModule, 'function', 'the action-row component is exported');
+  resetHooks();
+  const idle = toggleModule({ sessionId: 's-1', messageId: 'm-1', t: (key) => key });
+  assert.equal(idle.props.hidden, true, 'with no block the component renders only the anchor');
+  // Once the locate effect has seen the block, the same component renders the
+  // button. The effect is driven by hand: the harness has no timer loop, and
+  // the component only schedules a bounded retry when the first locate misses.
+  const savedTimeout = window.setTimeout;
+  const savedClearTimeout = window.clearTimeout;
+  window.setTimeout = () => 0;
+  window.clearTimeout = () => {};
+  resetHooks();
+  toggleModule({ sessionId: 's-1', messageId: 'm-1', t: (key) => key });
+  // The harness does not attach refs to elements, so wire the anchor by hand:
+  // the first ref of the component is the probe inside the action row.
+  hookState.find((slot) => slot !== null && typeof slot === 'object' && 'current' in slot).current = probe;
+  for (const effect of pendingEffects) effect.fn();
+  beginRender();
+  const shown = toggleModule({ sessionId: 's-1', messageId: 'm-1', t: (key) => key });
+  const button = shown.props.children.find((child) => child?.type === 'button');
+  assert.ok(button !== undefined, 'the button appears once the reply carries a block');
+  assert.equal(button.props['aria-pressed'], 'false');
+  assert.equal(button.props['aria-label'], 'quickReplies.showSource');
+  button.props.onClick();
+  beginRender();
+  const after = toggleModule({ sessionId: 's-1', messageId: 'm-1', t: (key) => key });
+  const pressed = after.props.children.find((child) => child?.type === 'button');
+  assert.equal(pressed.props['aria-pressed'], 'true', 'clicking the button shows the source');
+  assert.equal(pressed.props['aria-label'], 'quickReplies.hideSource');
+  assert.equal(block.style.display, '', 'the click reveals the raw block immediately');
+  update.setQuickReplySourceRevealed('flow-7', false);
+  window.setTimeout = savedTimeout;
+  window.clearTimeout = savedClearTimeout;
+  assert.ok(/dsh-powerup-quick-replies-source\{[^}]*width:calc\(28px/u.test(update.QUICK_REPLIES_CSS),
+    'the toggle reuses the host action-button metrics');
+
+  // Every turn renders its own tail, so the button must resolve the reply of
+  // ITS turn: an older turn's block is never flipped by a newer turn's button.
+  const multi = new FakeNode('div', 'chat');
+  multi.setAttribute('data-conversation-session', 's-4');
+  const turnRow = (turn, flowKey, text) => {
+    const row = new FakeNode('div', 'row');
+    row.setAttribute('data-chat-flow-kind', 'assistant-step');
+    row.setAttribute('data-chat-group-part', 'response');
+    row.setAttribute('data-chat-flow-key', flowKey);
+    row.setAttribute('data-chat-turn', turn);
+    row.appendChild(makeBlock(text));
+    return row;
+  };
+  const turnTail = (turn) => {
+    const node = new FakeNode('div', 'turnTail');
+    node.setAttribute('data-turn-tail', turn);
+    const row = new FakeNode('div', 'actions');
+    const anchor = new FakeNode('span', '');
+    row.appendChild(anchor);
+    node.appendChild(row);
+    return { node, anchor };
+  };
+  const firstRow = turnRow('1', 'flow-a', '@quick-replies\nA :: b');
+  const firstTail = turnTail('1');
+  const secondRow = turnRow('2', 'flow-b', '@quick-replies\nC :: d');
+  const secondTail = turnTail('2');
+  for (const node of [firstRow, firstTail.node, secondRow, secondTail.node]) multi.appendChild(node);
+  document.querySelectorAll = (selector) => multi.querySelectorAll(selector);
+  assert.equal(update.findQuickReplySourceNear(firstTail.anchor)?.flowKey, 'flow-a',
+    'the first turn resolves its own reply');
+  assert.equal(update.findQuickReplySourceNear(secondTail.anchor)?.flowKey, 'flow-b',
+    'the second turn resolves its own reply');
   document.querySelectorAll = originalQuerySelectorAll;
 }
 assert.ok(/function createComposerTakeover\(/u.test(source), 'direct-ask snapshots and restores the composer on takeover');

@@ -82,7 +82,7 @@
               if (stateRef.current.options.length > 0) applyState({ options: [], version: '' });
               return;
             }
-            hideQuickReplyTextBlock(found.block);
+            applyQuickReplyTextVisibility(found.block, found.flowKey);
             if (found.flowKey !== '' && found.flowKey === dismissedRef.current) {
               if (stateRef.current.options.length > 0) applyState({ options: [], version: '' });
               return;

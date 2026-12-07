@@ -99,6 +99,9 @@ const MANIFEST = [
   // Quick replies: text mode — parse the fenced block out of the reply.
   // Added after the one-time split, so it has no line range to carve from.
   { file: 'features/quick-replies/20-text.js' },
+  // Quick replies: the show/hide button for the raw option block.
+  // Added after the one-time split, so it has no line range to carve from.
+  { file: 'features/quick-replies/30-source-toggle.js' },
   // Workspace settings view tab + prompt management cards.
   { file: 'features/workspace-settings/20-view.js', from: 10658, to: 11121 },
   // The Power-Up page (feature cards, tabs, detail modal).

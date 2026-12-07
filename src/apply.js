@@ -125,6 +125,18 @@
           }),
           label: 'dsh-powerup: quick replies',
         },
+        // The show/hide button for the raw option block, in the assistant
+        // action row (copy / like / branch) of the reply that carries it.
+        {
+          slot: 'conversation.chat.assistant-actions',
+          options: { id: 'powerup-quick-replies-source', order: 30 },
+          component: (props) => h(QuickReplySourceToggle, {
+            sessionId: props?.sessionId,
+            messageId: props?.messageId,
+            t: (key, params) => translateCurrent(key, params),
+          }),
+          label: 'dsh-powerup: quick reply source toggle',
+        },
         // In an ongoing session, place the prompt picker in the bottom tool row
         // just after the host's permission / plan dropdowns; its popover opens
         // upward so it is not clipped by the screen bottom.

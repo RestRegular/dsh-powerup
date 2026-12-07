@@ -155,6 +155,12 @@ tool calls are unavailable or where the Agent should answer in one shot.
 - **When they clear.** The options disappear as soon as the user sends *any*
   message — tapping an option, pressing Enter in the composer, or clicking the
   host's Send button.
+- **Seeing the source.** The action row of a reply that carries options gains
+  one extra icon (an eye) beside copy / like / branch: it shows that reply's raw
+  `powerup-replies` block and hides it again on a second click. The choice is
+  per reply — showing one reply's source never reveals another's — and it
+  survives re-renders, so scrolling or streaming does not flip it back. Replies
+  without a block get no extra icon.
 - **Scoped and safe.** The options live in the reply itself and are read out of
   the active session's transcript, so one conversation's buttons never leak into
   another, and nothing can go stale on disk.
@@ -645,9 +651,20 @@ option-looking line is never enough, so ordinary code samples are left alone.
 
 Every recognised block is hidden (both the block and the host's `fenceSeat`
 wrapper), including older replies that already retired, so the raw fence never
-surfaces when scrolling back. Only the newest reply without a user message after
-it publishes options; the flow key of a dismissed block is remembered so a slow
-re-render cannot resurrect buttons the user already answered. Blocks still
+surfaces when scrolling back — except where the user asked to read it. One
+`Set` of flow keys remembers those replies; `applyQuickReplyTextVisibility` is
+the only writer of `display`, so the scan and the toggle button always agree.
+The toggle itself is a
+`conversation.chat.assistant-actions` contribution (`order` 30, the host's own
+extension point for that row): it renders a hidden probe span, resolves the
+reply the row closes by walking back from `[data-turn-tail]` to the last
+assistant row of the same turn, and re-applies the visibility on click. It does
+not poll — every turn renders its own tail, so a timer per row would scan the
+transcript N times; a bounded retry after mount covers a late paint, and the
+400 ms option scan is what restores the choice after a React re-render. Only the
+newest reply without a user message
+after it publishes options; the flow key of a dismissed block is remembered so a
+slow re-render cannot resurrect buttons the user already answered. Blocks still
 streaming are skipped until the reply settles, which avoids hiding a half-written
 fence.
 

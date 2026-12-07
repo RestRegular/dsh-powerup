@@ -98,7 +98,7 @@
       const requirementCreateDraft = { workspaceId: null, title: '', text: '', scope: 'current' };
       /** Fallback bucket when the hero cannot resolve an owning workspace yet. */
       const UNSCOPED_WORKSPACE = '__unscoped__';
-      const VERSION = '0.19.28';
+      const VERSION = '0.19.31';
       const MENU_GAP = 8;
       const MENU_WIDTH = 248;
       /** Reference scheme understood by the Host's `powerup_step_read` tool. */
@@ -192,6 +192,8 @@
           'quickReplies.title': '快捷回复',
           'quickReplies.hint': '选择一个选项快速发送',
           'quickReplies.insert': '填入输入框（不发送）',
+          'quickReplies.showSource': '显示选项原文',
+          'quickReplies.hideSource': '隐藏选项原文',
           'mask.tab': '内容屏蔽',
           'mask.tabFeatures': '功能',
           'mask.tabWorkspace': '工作区设置',
@@ -907,6 +909,8 @@
           'quickReplies.title': 'Quick replies',
           'quickReplies.hint': 'Pick an option to send it right away',
           'quickReplies.insert': 'Insert into the composer (does not send)',
+          'quickReplies.showSource': 'Show the option source',
+          'quickReplies.hideSource': 'Hide the option source',
           'progress.title': 'Task progress',
           'progress.label': 'Progress',
           'progress.subtitle': 'Generated in the background by this session model',
@@ -4641,6 +4645,33 @@
         );
       }
 
+      /** An open eye: "show the raw text of this reply". */
+      function EyeIcon({ size = 16 }) {
+        return h(Icon, { size },
+          h('path', {
+            d: 'M1.6 8s2.4-4.1 6.4-4.1S14.4 8 14.4 8s-2.4 4.1-6.4 4.1S1.6 8 1.6 8Z',
+            fill: 'none', stroke: 'currentColor', strokeWidth: '1.25', strokeLinejoin: 'round',
+          }),
+          h('circle', {
+            cx: '8', cy: '8', r: '1.9',
+            fill: 'none', stroke: 'currentColor', strokeWidth: '1.25',
+          }),
+        );
+      }
+
+      /** A struck-through eye: "hide it again". */
+      function EyeOffIcon({ size = 16 }) {
+        return h(Icon, { size },
+          h('path', {
+            d: 'M6.2 4.1A7.4 7.4 0 0 1 8 3.9c4 0 6.4 4.1 6.4 4.1a11.7 11.7 0 0 1-2.2 2.6M4.3 5.2A11.6 11.6 0 0 0 1.6 8s2.4 4.1 6.4 4.1a7.3 7.3 0 0 0 2.6-.5',
+            fill: 'none', stroke: 'currentColor', strokeWidth: '1.25', strokeLinecap: 'round', strokeLinejoin: 'round',
+          }),
+          h('path', {
+            d: 'M2.6 2.6l10.8 10.8',
+            fill: 'none', stroke: 'currentColor', strokeWidth: '1.25', strokeLinecap: 'round',
+          }),
+        );
+      }
       // ------------------------------------------------------------------
       // CSS — host tokens only (except the brand SVG artwork)
       // ------------------------------------------------------------------
@@ -5068,6 +5099,12 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
 .dsh-powerup-quick-reply-insert{flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:30px;padding:0;border:.5px solid transparent;border-radius:8px;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;cursor:pointer;transition:background .12s ease,color .12s ease,border-color .12s ease}
 .dsh-powerup-quick-reply-insert:hover{background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
 .dsh-powerup-quick-reply-insert:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+/* Source toggle in the assistant action row: same metrics as the host icons. */
+.dsh-powerup-quick-replies-source{display:inline-flex;align-items:center;justify-content:center;width:calc(28px + var(--dsh-content-font-delta,0px));height:calc(28px + var(--dsh-content-font-delta,0px));padding:6px;border:none;border-radius:var(--dsw-radius-sm,6px);background:0 0;color:var(--dsw-alias-label-tertiary);font:inherit;cursor:pointer;transition:background .12s ease,color .12s ease}
+.dsh-powerup-quick-replies-source:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
+.dsh-powerup-quick-replies-source[aria-pressed=true]{color:var(--dsw-alias-brand-primary,var(--dsw-alias-label-secondary))}
+.dsh-powerup-quick-replies-source:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+.dsh-powerup-quick-replies-source svg{width:16px;height:16px}
 `;
 
       const PROMPTS_CSS = `
@@ -11863,7 +11900,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
               if (stateRef.current.options.length > 0) applyState({ options: [], version: '' });
               return;
             }
-            hideQuickReplyTextBlock(found.block);
+            applyQuickReplyTextVisibility(found.block, found.flowKey);
             if (found.flowKey !== '' && found.flowKey === dismissedRef.current) {
               if (stateRef.current.options.length > 0) applyState({ options: [], version: '' });
               return;
@@ -12072,6 +12109,33 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       const QUICK_REPLIES_TEXT_MESSAGE_LIMIT = 4000;
       const QUICK_REPLIES_TEXT_SEPARATOR = /[ \t]*(?:::|：：|=>)[ \t]*/u;
 
+      /**
+       * Replies whose raw sentinel block the user asked to see. The block is
+       * hidden by default (the buttons stand in for it), and this remembers
+       * the few replies where the user flipped it back on so the locate loop
+       * keeps honouring that choice across React re-renders.
+       */
+      const quickReplySourceRevealed = new Set();
+
+      /** Whether the raw block of one reply is currently shown. */
+      function isQuickReplySourceRevealed(flowKey) {
+        return typeof flowKey === 'string' && flowKey !== '' && quickReplySourceRevealed.has(flowKey);
+      }
+
+      /** Remember the user's choice for one reply. Returns the stored value. */
+      function setQuickReplySourceRevealed(flowKey, revealed) {
+        if (typeof flowKey !== 'string' || flowKey === '') return false;
+        const value = revealed === true;
+        if (value) quickReplySourceRevealed.add(flowKey);
+        else quickReplySourceRevealed.delete(flowKey);
+        return value;
+      }
+
+      /** Flip the stored choice for one reply. Returns the new value. */
+      function toggleQuickReplySourceRevealed(flowKey) {
+        return setQuickReplySourceRevealed(flowKey, !isQuickReplySourceRevealed(flowKey));
+      }
+
       /** Parse one `label :: message` line, or null when it is not one. */
       function parseQuickReplyTextLine(line) {
         const text = String(line ?? '').trim();
@@ -12123,42 +12187,99 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
        * null when the user has already sent a message after that reply (the
        * options are retired by any user message, exactly like tool mode).
        *
-       * Every sentinel block in the session is hidden on the way, including
-       * older replies that already retired, so the raw fence never shows up in
-       * the transcript after the user scrolls back.
+       * Every sentinel block in the session has its visibility applied on the
+       * way — hidden by default, shown where the user asked to see the source —
+       * including older replies that already retired, so the transcript never
+       * disagrees with the toggle.
        * @param {string} sessionId
        */
       function findQuickReplyTextBlock(sessionId) {
         if (typeof document === 'undefined' || document === null) return null;
-        const rows = Array.from(document.querySelectorAll('[data-chat-flow-kind="assistant-step"]'));
+        const rows = quickReplyRows(sessionId);
         let live = null;
         for (let index = rows.length - 1; index >= 0; index -= 1) {
           const row = rows[index];
+          // Wait for the reply to finish streaming: until then the block is
+          // still being written, so hiding it would flash an empty gap.
+          const streaming = typeof row.querySelector === 'function' && row.querySelector('[data-streaming]') !== null;
+          const flowKey = row.getAttribute('data-chat-flow-key') ?? '';
+          const hit = findQuickReplyBlockInRow(row);
+          if (hit === null) continue;
+          if (streaming) continue;
+          applyQuickReplyTextVisibility(hit.block, flowKey);
+          if (live !== null) continue;
+          const options = parseQuickReplyTextOptions(hit.text);
+          if (options.length === 0) continue;
+          if (hasUserRowAfter(sessionId, row)) continue;
+          live = { block: hit.block, options, flowKey };
+        }
+        return live;
+      }
+
+      /** Every assistant reply row of one session, oldest first. */
+      function quickReplyRows(sessionId) {
+        if (typeof document === 'undefined' || document === null) return [];
+        const rows = Array.from(document.querySelectorAll('[data-chat-flow-kind="assistant-step"]'));
+        const result = [];
+        for (const row of rows) {
           const part = row.getAttribute('data-chat-group-part');
           if (part !== null && part !== 'response') continue;
           if (sessionId !== undefined && sessionId !== '') {
             const body = row.closest('[data-conversation-session]');
             if (body === null || body.getAttribute('data-conversation-session') !== sessionId) continue;
           }
-          // Wait for the reply to finish streaming: until then the block is
-          // still being written, so hiding it would flash an empty gap.
-          const streaming = typeof row.querySelector === 'function' && row.querySelector('[data-streaming]') !== null;
-          const blocks = Array.from(row.querySelectorAll('.md-code-block'));
-          for (let cursor = blocks.length - 1; cursor >= 0; cursor -= 1) {
-            const block = blocks[cursor];
-            const content = block.querySelector('[data-code-block-content]');
-            const text = content === null ? '' : content.textContent ?? '';
-            if (!isQuickReplyTextBlock(text)) continue;
-            if (streaming) continue;
-            hideQuickReplyTextBlock(block);
-            if (live !== null) continue;
-            const options = parseQuickReplyTextOptions(text);
-            if (options.length === 0) continue;
-            if (hasUserRowAfter(sessionId, row)) continue;
-            live = { block, options, flowKey: row.getAttribute('data-chat-flow-key') ?? '' };
-          }
+          result.push(row);
         }
-        return live;
+        return result;
+      }
+
+      /** The last sentinel block inside one reply row, with its raw text. */
+      function findQuickReplyBlockInRow(row) {
+        if (row === null || row === undefined || typeof row.querySelectorAll !== 'function') return null;
+        const blocks = Array.from(row.querySelectorAll('.md-code-block'));
+        for (let cursor = blocks.length - 1; cursor >= 0; cursor -= 1) {
+          const block = blocks[cursor];
+          const content = block.querySelector('[data-code-block-content]');
+          const text = content === null ? '' : content.textContent ?? '';
+          if (!isQuickReplyTextBlock(text)) continue;
+          return { block, text };
+        }
+        return null;
+      }
+
+      /**
+       * The sentinel block that belongs to the reply whose action row hosts
+       * the source toggle. `host` is that action row, or anything inside it:
+       * the row lives in the turn tail, and the reply it closes is the last
+       * assistant row of the same turn. Matching on the turn number keeps one
+       * turn's button from pointing at an older turn's block, which would
+       * otherwise happen because every turn renders its own tail.
+       * @param {Element} host
+       */
+      function findQuickReplySourceNear(host) {
+        if (host === null || host === undefined || typeof host.closest !== 'function') return null;
+        const tail = host.closest('[data-turn-tail]');
+        if (tail === null || tail === undefined) return null;
+        const turn = tail.getAttribute('data-turn-tail');
+        const body = typeof tail.closest === 'function' ? tail.closest('[data-conversation-session]') : null;
+        const sessionId = body === null || body === undefined
+          ? ''
+          : body.getAttribute('data-conversation-session') ?? '';
+        let found = null;
+        for (const row of quickReplyRows(sessionId)) {
+          const rowTurn = row.getAttribute('data-chat-turn');
+          if (turn !== null && turn !== '' && rowTurn !== null && rowTurn !== '') {
+            if (rowTurn !== turn) continue;
+          } else if (typeof tail.compareDocumentPosition === 'function'
+            && (tail.compareDocumentPosition(row) & 4) !== 0) {
+            // No turn number to match on: keep only rows before this tail.
+            continue;
+          }
+          const hit = findQuickReplyBlockInRow(row);
+          if (hit === null) continue;
+          found = { block: hit.block, flowKey: row.getAttribute('data-chat-flow-key') ?? '' };
+        }
+        return found;
       }
 
       /** Whether the user already replied after `row` (options are retired then). */
@@ -12176,19 +12297,121 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
       }
 
       /**
-       * Hide the raw block from the rendered reply. React may restore the
-       * element on a re-render, so this is re-applied by the locate loop.
-       * The host wraps a fenced block in a `fenceSeat` spacer, which would
-       * otherwise leave a gap behind, so that wrapper is hidden too.
+       * Apply the user's choice for one reply to its raw block: hidden unless
+       * that reply's source is being shown. React may restore the element on a
+       * re-render, so this is re-applied by the locate loop and by the toggle
+       * button. The host wraps a fenced block in a `fenceSeat` spacer, which
+       * would otherwise leave a gap behind, so that wrapper follows along.
+       * Returns whether the block is now visible.
        * @param {Element} block
+       * @param {string} flowKey
        */
-      function hideQuickReplyTextBlock(block) {
-        if (block === null || block === undefined) return;
-        if (block.style.display === 'none') return;
-        block.setAttribute('data-powerup-quick-replies-source', '');
-        block.style.display = 'none';
+      function applyQuickReplyTextVisibility(block, flowKey) {
+        if (block === null || block === undefined) return false;
+        const revealed = isQuickReplySourceRevealed(flowKey);
+        const display = revealed ? '' : 'none';
+        if (typeof block.setAttribute === 'function') {
+          block.setAttribute('data-powerup-quick-replies-source', '');
+        }
+        if (block.style !== undefined && block.style.display !== display) block.style.display = display;
         const seat = typeof block.closest === 'function' ? block.closest('[class*="fenceSeat"]') : null;
-        if (seat !== null && seat !== undefined) seat.style.display = 'none';
+        if (seat !== null && seat !== undefined && seat.style.display !== display) seat.style.display = display;
+        return revealed;
+      }
+      // ------------------------------------------------------------------
+      // Quick replies: show / hide the raw source of one reply.
+      //
+      // The plugin hides the `powerup-replies` block and renders the options as
+      // buttons instead. Some replies are worth reading as written — the exact
+      // labels, separators and any line the parser ignored — so this adds one
+      // button to the assistant action row (the copy / like / branch row) that
+      // flips the raw block of *that* reply back on.
+      //
+      // The slot `conversation.chat.assistant-actions` is the host's own
+      // extension point for exactly this row: the host renders it between the
+      // copy button and the branch button, and hands it `messageId` (plus the
+      // session scope). A hidden probe span gives us a DOM anchor inside the
+      // row; `findQuickReplySourceNear` resolves the reply that row closes.
+      //
+      // No polling here: every assistant turn renders its own tail, so a timer
+      // per row would scan the transcript N times. The turn tail only mounts
+      // once its turn ended — the block is already rendered by then — so a
+      // locate on mount plus a few bounded retries covers a late paint, and the
+      // option scan (which runs every 400 ms anyway) is what re-applies the
+      // visibility after a React re-render.
+      // ------------------------------------------------------------------
+      /** Delays for the bounded re-locate after mount, in milliseconds. */
+      const QUICK_REPLIES_SOURCE_RETRIES = [400, 1200, 3000];
+
+      function QuickReplySourceToggle({ sessionId, messageId, t }) {
+        const settings = useSettings();
+        const probeRef = useRef(null);
+        // The flow key of the reply this row closes ('' = no quick-reply block).
+        const [flowKey, setFlowKey] = useState('');
+        const [revealed, setRevealed] = useState(false);
+        const keyRef = useRef('');
+
+        useEffect(() => {
+          // With the feature off nothing is hidden, so there is nothing to flip.
+          if (!settings.quickReplies) {
+            keyRef.current = '';
+            setFlowKey('');
+            setRevealed(false);
+            return undefined;
+          }
+          let alive = true;
+          const timers = [];
+          const locate = () => {
+            if (!alive) return true;
+            const found = findQuickReplySourceNear(probeRef.current);
+            const nextKey = found === null ? '' : found.flowKey;
+            if (nextKey !== keyRef.current) {
+              keyRef.current = nextKey;
+              setFlowKey(nextKey);
+            }
+            if (found !== null) applyQuickReplyTextVisibility(found.block, found.flowKey);
+            const nextRevealed = isQuickReplySourceRevealed(nextKey);
+            setRevealed((current) => (current === nextRevealed ? current : nextRevealed));
+            return found !== null;
+          };
+          if (locate()) return () => { alive = false; };
+          for (const delay of QUICK_REPLIES_SOURCE_RETRIES) {
+            timers.push(window.setTimeout(() => {
+              if (alive && locate()) timers.forEach((timer) => window.clearTimeout(timer));
+            }, delay));
+          }
+          return () => {
+            alive = false;
+            for (const timer of timers) window.clearTimeout(timer);
+          };
+        }, [sessionId, messageId, settings.quickReplies]);
+
+        const toggle = useCallback(() => {
+          const found = findQuickReplySourceNear(probeRef.current);
+          const key = found === null ? keyRef.current : found.flowKey;
+          if (key === '') return;
+          const next = toggleQuickReplySourceRevealed(key);
+          keyRef.current = key;
+          setFlowKey(key);
+          setRevealed(next);
+          if (found !== null) applyQuickReplyTextVisibility(found.block, found.flowKey);
+        }, []);
+
+        const probe = h('span', { ref: probeRef, hidden: true, 'aria-hidden': 'true' });
+        if (flowKey === '') return probe;
+        const label = t(revealed ? 'quickReplies.hideSource' : 'quickReplies.showSource');
+        return h(React.Fragment, null,
+          probe,
+          h('button', {
+            type: 'button',
+            className: 'dsh-powerup-quick-replies-source',
+            'aria-label': label,
+            'aria-pressed': revealed ? 'true' : 'false',
+            title: label,
+            onMouseDown: (event) => event.preventDefault(),
+            onClick: toggle,
+          }, h(revealed ? EyeOffIcon : EyeIcon, { size: 16 })),
+        );
       }
       function WorkspaceSettingsView({ ctx, sessionId, useWorkspaces }) {
         const settings = useSettings();
@@ -14248,6 +14471,18 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           }),
           label: 'dsh-powerup: quick replies',
         },
+        // The show/hide button for the raw option block, in the assistant
+        // action row (copy / like / branch) of the reply that carries it.
+        {
+          slot: 'conversation.chat.assistant-actions',
+          options: { id: 'powerup-quick-replies-source', order: 30 },
+          component: (props) => h(QuickReplySourceToggle, {
+            sessionId: props?.sessionId,
+            messageId: props?.messageId,
+            t: (key, params) => translateCurrent(key, params),
+          }),
+          label: 'dsh-powerup: quick reply source toggle',
+        },
         // In an ongoing session, place the prompt picker in the bottom tool row
         // just after the host's permission / plan dropdowns; its popover opens
         // upward so it is not clipped by the screen bottom.
@@ -14364,6 +14599,16 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           QuickReplies,
           quickOwnerId,
           findQuickReplyTextBlock,
+          findQuickReplySourceNear,
+          findQuickReplyBlockInRow,
+          quickReplyRows,
+          applyQuickReplyTextVisibility,
+          isQuickReplySourceRevealed,
+          setQuickReplySourceRevealed,
+          toggleQuickReplySourceRevealed,
+          QuickReplySourceToggle,
+          EyeIcon,
+          EyeOffIcon,
           isQuickReplyTextBlock,
           parseQuickReplyTextOptions,
           parseQuickReplyTextLine,
