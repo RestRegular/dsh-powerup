@@ -693,6 +693,31 @@
           });
         };
 
+        /**
+         * Ask the Host to replace Power-Up itself. The client cannot do it:
+         * `removeBundle` unloads this plugin, dialog included. The Host route
+         * answers first, then hands remove+inspect+install to the built-in
+         * manager service, which outlives the unload and rolls back on failure.
+         * Both the self-update card and a typed install spec land here.
+         * @param {{ token: object, version: string, registry: string | null, apply: (delta: object) => void, t: (key: string) => string }} options
+         */
+        const handOverSelfUpdate = async ({ token, version, registry, apply, t }) => {
+          recordPending({ name: MODULE_ID, version, reason: 'self-update' });
+          try {
+            const response = await fetch(SELF_UPDATE_API, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ version, registry }),
+            });
+            const data = await response.json().catch(() => null);
+            if (!response.ok || data?.ok !== true) throw new Error(data?.error ?? `HTTP ${response.status}`);
+            apply({ phase: 'self-updating', step: null });
+          } catch (error) {
+            removePending(MODULE_ID);
+            apply({ phase: 'error', step: null, error: errorText(error) || t('update.unknown') });
+          }
+        };
+
         const startUpdate = async (options = {}) => {
           const token = tokenRef.current;
           const current = view;
@@ -735,20 +760,7 @@
             // request, answers, then hands remove+inspect+install to the
             // built-in manager service, which keeps running in the Host
             // process after this plugin unloads.
-            recordPending({ name: MODULE_ID, version, reason: 'self-update' });
-            try {
-              const response = await fetch(SELF_UPDATE_API, {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ version, registry }),
-              });
-              const data = await response.json().catch(() => null);
-              if (!response.ok || data?.ok !== true) throw new Error(data?.error ?? `HTTP ${response.status}`);
-              patch(token, { phase: 'self-updating', step: null });
-            } catch (error) {
-              removePending(MODULE_ID);
-              patch(token, { phase: 'error', step: null, error: errorText(error) || t('update.unknown') });
-            }
+            await handOverSelfUpdate({ token, version, registry, apply: (delta) => patch(token, delta), t });
             return;
           }
           try {
@@ -867,6 +879,25 @@
           }
           const choice = current.choices.find((item) => item.key === current.registryKey) ?? current.choices[0];
           const registry = registryValue(choice);
+          const typedName = packageNameFromSpec(spec);
+          if (typedName === MODULE_ID) {
+            // Typing Power-Up's own name here must not run the client-side
+            // remove+install: that unloads this plugin halfway. Hand it to the
+            // Host instead, exactly like the self-update card does.
+            // A bare name carries no version: fall back to the newest one the
+            // registry list already offered for it.
+            const typed = normalizeVersionInput(spec.slice(spec.lastIndexOf('@') + 1));
+            const version = typed === ''
+              ? normalizeVersionInput(current.latest ?? (current.versions ?? [])[0] ?? '')
+              : typed;
+            if (version === '') {
+              setView((state) => state === null ? state : { ...state, formError: t('update.selfVersionRequired') });
+              return;
+            }
+            patch(token, { phase: 'working', step: 'installing', error: null, formError: null, log: '', logLabel: spec });
+            await handOverSelfUpdate({ token, version, registry, apply: (delta) => patch(token, delta), t });
+            return;
+          }
           const requestId = newRequestId();
           patch(token, {
             phase: 'working',
@@ -1219,7 +1250,12 @@
         const showVersions = view.phase === 'choose' && view.listOpen === true;
         // Both install buttons use exactly what the version input holds.
         const quickVersion = installVersion(view);
-        const installReady = view.self !== true && quickVersion !== '';
+        // Installing Power-Up itself is not a blocker: the primary button hands
+        // the work to the Host route, which outlives this plugin's own unload.
+        // Only the *manual* confirmation is hidden for it (that path removes the
+        // bundle from the client and would unload this dialog mid-step), and the
+        // install-mode switches make no sense there either.
+        const installReady = quickVersion !== '';
         const installMode = view.installMode ?? resolveInstallMode(getSettings());
         const modeSummaryKey = installMode.enable === false
           ? (installMode.restart === false ? 'update.modeNone' : 'update.modeRestart')
@@ -1300,12 +1336,14 @@
                 type: 'button',
                 className: 'dsh-powerup-update-primary',
                 disabled: !installReady,
-                title: installReady
-                  ? t('update.autoHint', {
-                    enable: installMode.enable === false ? t('update.off') : t('update.on'),
-                    restart: installMode.restart === false ? t('update.off') : t('update.on'),
-                  })
-                  : t('update.oneClickNoVersion'),
+                title: !installReady
+                  ? t('update.oneClickNoVersion')
+                  : view.self === true
+                    ? t('update.selfInstallHint', { version: quickVersion })
+                    : t('update.autoHint', {
+                      enable: installMode.enable === false ? t('update.off') : t('update.on'),
+                      restart: installMode.restart === false ? t('update.off') : t('update.on'),
+                    }),
                 onClick: () => startUpdate({ mode: installMode }),
               }, t('update.installNow')),
             ].filter(Boolean);

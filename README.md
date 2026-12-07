@@ -356,11 +356,16 @@ install dialog:
    the built-in **Add plugin** / **Install** UI, or before this page loaded, are
    marked too.
 
-The plugin installs itself through the same dialog (only the manual action is
-offered for itself). Because removing the plugin unloads this panel, the Host answers
-first and then hands `removeBundle` → `inspect` → `installBundle(enabled: true)`
-to the built-in manager service, which keeps running after the plugin's Host
-fiber is unloaded. The panel closes; refresh the page when the install finishes.
+The plugin installs itself through the same dialog: its own card keeps the
+**Install** button and the version field, and only the manual *Ask me*
+confirmation (plus the install-mode switches) is hidden, because that path
+removes the bundle from this very client. Because removing the plugin unloads
+this panel, the Host answers first and then hands `removeBundle` → `inspect` →
+`installBundle(enabled: true)` to the built-in manager service, which keeps
+running after the plugin's Host fiber is unloaded. The panel closes; refresh the
+page when the install finishes. Typing `@restregular/dsh-powerup@<version>` into
+the **Install a new plugin** field takes the same handoff instead of the
+client-side remove+install, so a self-install can be started from either place.
 
 ## Design notes
 
@@ -447,6 +452,9 @@ fiber is unloaded. The panel closes; refresh the page when the install finishes.
   version it was loaded from before removal and re-installs that version if the
   check or install fails, so a failed self-install does not leave 能力增强
   missing.
+  Both entries funnel into one `handOverSelfUpdate` helper — the self card's
+  primary button and a typed spec naming this package — so there is exactly one
+  place that posts the handoff and one place that records the pending restart.
 - **The install mode is a client-side decision.** Both install actions use the
   version in the dialog input (so reinstall and downgrade are allowed). The pair
   is remembered per browser in `localStorage['dsh-powerup:install-mode:v1']` and

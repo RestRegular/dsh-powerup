@@ -2263,6 +2263,17 @@ assert.equal(update.installVersion({ version: 'v1.2.3' }), '1.2.3');
 assert.equal(update.installVersion({ version: '' }), '');
 assert.equal(update.installVersion({ version: 'latest' }), '');
 assert.equal(update.installVersion({}), '');
+// Installing Power-Up itself is allowed: the primary button only needs a
+// concrete version, because the work is handed to the Host route, which
+// survives this plugin's unload. Only the manual confirmation is hidden.
+assert.ok(!/view\.self !== true && quickVersion/u.test(source),
+  'the primary install button is not disabled for Power-Up itself');
+assert.ok(/const installReady = quickVersion !== ''/u.test(source),
+  'the primary install button depends on the version alone');
+assert.ok(/if \(typedName === MODULE_ID\)/u.test(source),
+  'a typed spec naming Power-Up is handed to the Host instead of remove+install');
+assert.ok(/const handOverSelfUpdate = async/u.test(source),
+  'both self-install paths share one hand-over helper');
 const usedUpdateKeys = new Set([...source.matchAll(/t\('(update\.[A-Za-z.]+)'/gu)].map((match) => match[1]));
 for (const key of usedUpdateKeys) {
   assert.ok(DICT.zh[key] !== undefined, `zh dictionary has ${key}`);
