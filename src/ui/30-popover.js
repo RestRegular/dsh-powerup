@@ -30,3 +30,18 @@
         };
       }
 
+      /**
+       * Whether two `getBoundingClientRect` snapshots describe the same
+       * rectangle. A reposition on scroll re-reads the anchor constantly; this
+       * keeps an unchanged rect from re-rendering the panel.
+       * @param {{ left: number, top: number, width: number, height: number } | null | undefined} left
+       * @param {{ left: number, top: number, width: number, height: number } | null | undefined} right
+       * @returns {boolean}
+       */
+      function sameRect(left, right) {
+        if (left === null || left === undefined || right === null || right === undefined) return false;
+        return left.left === right.left
+          && left.top === right.top
+          && left.width === right.width
+          && left.height === right.height;
+      }

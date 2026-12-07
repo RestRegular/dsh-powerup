@@ -785,6 +785,155 @@ assert.equal(launcher.launcherMenuEntries.size, 0, 'the launcher action menu shi
 }
 
 // ---------------------------------------------------------------------------
+// The launcher's floating surfaces survive host churn. The host appends a
+// transcript row and scrolls it into view while a response streams, re-renders
+// the sidebar on every pin/status change, and resizes its panes. None of that
+// may tear down a menu or flyout the user is reading: only an outside press,
+// Escape, or the surface's own action dismisses it.
+// ---------------------------------------------------------------------------
+{
+  const handlers = { document: new Map(), window: new Map() };
+  const listen = (map) => (type, fn) => {
+    const list = map.get(type) ?? [];
+    list.push(fn);
+    map.set(type, list);
+  };
+  const unlisten = (map) => (type, fn) => {
+    map.set(type, (map.get(type) ?? []).filter((entry) => entry !== fn));
+  };
+  const fire = (map, type, event) => {
+    for (const fn of [...(map.get(type) ?? [])]) fn(event);
+  };
+  const count = (map, type) => (map.get(type) ?? []).length;
+
+  /** A minimal element: enough for the launcher's plain-DOM surfaces. */
+  const makeElement = () => {
+    const node = {
+      className: '',
+      style: {},
+      children: [],
+      attrs: {},
+      textContent: '',
+      innerHTML: '',
+      isConnected: false,
+      offsetWidth: 180,
+      offsetHeight: 96,
+      classList: {
+        add(name) { if (!node.className.split(/\s+/u).includes(name)) node.className = `${node.className} ${name}`.trim(); },
+        remove(name) { node.className = node.className.split(/\s+/u).filter((part) => part !== name).join(' '); },
+        contains(name) { return node.className.split(/\s+/u).includes(name); },
+        toggle(name, force) {
+          const want = force === undefined ? !this.contains(name) : force === true;
+          if (want) this.add(name); else this.remove(name);
+          return want;
+        },
+      },
+      get childElementCount() { return node.children.length; },
+      setAttribute(name, value) { node.attrs[name] = String(value); },
+      getAttribute(name) { return node.attrs[name] ?? null; },
+      hasAttribute(name) { return name in node.attrs; },
+      removeAttribute(name) { delete node.attrs[name]; },
+      appendChild(child) {
+        node.children.push(child);
+        child.parent = node;
+        child.isConnected = true;
+        return child;
+      },
+      append(...kids) { for (const kid of kids) node.appendChild(kid); },
+      remove() { node.isConnected = false; },
+      focus() {},
+      addEventListener() {},
+      removeEventListener() {},
+      contains(target) {
+        if (target === node) return true;
+        return node.children.some((child) => typeof child.contains === 'function' && child.contains(target));
+      },
+      querySelector(selector) {
+        const want = /\[role="([a-z]+)"\]/u.exec(selector)?.[1];
+        for (const child of node.children) {
+          if (want === undefined) continue;
+          if (child.getAttribute('role') === want) return child;
+          const nested = child.querySelector(selector);
+          if (nested !== null) return nested;
+        }
+        return null;
+      },
+      querySelectorAll() { return []; },
+    };
+    return node;
+  };
+
+  const savedDocument = globalThis.document;
+  const savedWindow = globalThis.window;
+  const savedRaf = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (fn) => { fn(); return 0; };
+  globalThis.window = {
+    ...savedWindow,
+    innerWidth: 1280,
+    innerHeight: 900,
+    addEventListener: listen(handlers.window),
+    removeEventListener: unlisten(handlers.window),
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+  };
+  globalThis.document = {
+    ...savedDocument,
+    body: {
+      children: [],
+      appendChild(node) { node.isConnected = true; return node; },
+    },
+    createElement: () => makeElement(),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: listen(handlers.document),
+    removeEventListener: unlisten(handlers.document),
+  };
+
+  const churnCore = launcher.createLauncherCore({
+    t: (key) => key,
+    isEnabled: () => true,
+    read: () => null,
+    write: () => {},
+    listPanels: () => [],
+    menuEnabled: () => true,
+    openSettings: () => true,
+  });
+  churnCore.start();
+
+  churnCore.__debug.openActionMenu(600, 300, { kind: 'panel', key: 'powerup', label: 'Power-Up' });
+  assert.ok(churnCore.__debug.getActionMenu() !== null, 'right-click opens the action menu');
+
+  // A new transcript entry scrolls the host content: the menu must stay open.
+  fire(handlers.window, 'scroll', { target: { contains: () => false } });
+  assert.ok(churnCore.__debug.getActionMenu() !== null, 'scrolling the transcript keeps the menu open');
+  assert.equal(churnCore.__debug.getActionMenu().element.style.top, '300px', 'a scroll re-clamps instead of dismissing');
+
+  // The sidebar re-renders on its own (a pin, a status dot): same menu, refreshed.
+  const opened = churnCore.__debug.getActionMenu();
+  churnCore.sync();
+  assert.equal(churnCore.__debug.getActionMenu(), opened, 'a sidebar re-render keeps the same menu element');
+
+  // A resize can move the menu out of the viewport: it clamps back in.
+  globalThis.window.innerHeight = 200;
+  fire(handlers.window, 'resize', { target: { contains: () => false } });
+  assert.ok(churnCore.__debug.getActionMenu() !== null, 'a resize keeps the menu open');
+  assert.equal(churnCore.__debug.getActionMenu().element.style.top, '94px', 'the menu clamps into the shrunken viewport');
+  globalThis.window.innerHeight = 900;
+
+  // An entry list that empties out closes the menu rather than showing a stub.
+  churnCore.stop();
+  assert.equal(churnCore.__debug.getActionMenu(), null, 'stopping the launcher closes the menu');
+  assert.equal(count(handlers.window, 'scroll'), 0, 'stopping unregisters the menu scroll listener');
+  assert.equal(count(handlers.document, 'pointerdown'), 0, 'stopping unregisters the outside-press listener');
+
+  globalThis.document = savedDocument;
+  globalThis.window = savedWindow;
+  globalThis.requestAnimationFrame = savedRaf;
+}
+
+// ---------------------------------------------------------------------------
 // Host row shapes. 0.2.2 wraps every panel row in a cell element
 // (div.panelEntry, plus its unpin overlay) and the More row in span.moreAnchor,
 // so a row is no longer a direct button child of the panel list.
@@ -797,6 +946,13 @@ function classListOf(node) {
     contains: (name) => node.className.split(/\s+/u).includes(name),
     add: (name) => { node.className = `${node.className} ${name}`.trim(); },
     remove: (name) => { node.className = node.className.split(/\s+/u).filter((part) => part !== name).join(' '); },
+    toggle: (name, force) => {
+      const has = node.className.split(/\s+/u).includes(name);
+      const want = force === undefined ? !has : force === true;
+      if (want && !has) node.className = `${node.className} ${name}`.trim();
+      if (!want && has) node.className = node.className.split(/\s+/u).filter((part) => part !== name).join(' ');
+      return want;
+    },
   };
 }
 
@@ -997,6 +1153,124 @@ const bareTiles = shapedCore.__debug.collectHostTiles(bareNav);
 assert.equal(bareTiles.length, 1);
 assert.equal(bareTiles[0].key, launcher.LAUNCHER_MORE_KEY, 'a bare menu button is still More');
 assert.equal(bareTiles[0].gridEl, bareMore, 'a bare row is its own grid cell');
+
+// ---------------------------------------------------------------------------
+// The folder flyout follows the same dismissal contract as the action menu:
+// the host scrolling its own panes or re-rendering the sidebar repositions it
+// instead of closing it, and a rebuilt folder tile is re-resolved by group id
+// rather than stranding the panel.
+// ---------------------------------------------------------------------------
+{
+  const handlers = { document: new Map(), window: new Map() };
+  const listen = (map) => (type, fn) => {
+    const list = map.get(type) ?? [];
+    list.push(fn);
+    map.set(type, list);
+  };
+  const unlisten = (map) => (type, fn) => {
+    map.set(type, (map.get(type) ?? []).filter((entry) => entry !== fn));
+  };
+  const fire = (map, type, event) => {
+    for (const fn of [...(map.get(type) ?? [])]) fn(event);
+  };
+  const makePop = () => {
+    const node = {
+      className: '',
+      style: {},
+      children: [],
+      attrs: {},
+      textContent: '',
+      innerHTML: '',
+      isConnected: false,
+      offsetWidth: 220,
+      offsetHeight: 160,
+      get childElementCount() { return node.children.length; },
+      setAttribute(name, value) { node.attrs[name] = String(value); },
+      getAttribute(name) { return node.attrs[name] ?? null; },
+      hasAttribute(name) { return name in node.attrs; },
+      removeAttribute(name) { delete node.attrs[name]; },
+      appendChild(child) { node.children.push(child); child.parent = node; child.isConnected = true; return child; },
+      append(...kids) { for (const kid of kids) node.appendChild(kid); },
+      remove() { node.isConnected = false; },
+      focus() {},
+      addEventListener() {},
+      removeEventListener() {},
+      contains: (target) => target === node,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    };
+    node.classList = classListOf(node);
+    return node;
+  };
+
+  const savedDocument = globalThis.document;
+  const savedWindow = globalThis.window;
+  const savedRaf = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (fn) => { fn(); return 0; };
+  globalThis.window = {
+    ...savedWindow,
+    innerWidth: 1280,
+    innerHeight: 900,
+    addEventListener: listen(handlers.window),
+    removeEventListener: unlisten(handlers.window),
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+  };
+  const host = buildHostNav(['插件']);
+  host.nav.isConnected = true;
+  globalThis.document = {
+    ...savedDocument,
+    body: { appendChild(node) { node.isConnected = true; return node; } },
+    createElement: () => makePop(),
+    querySelector: () => host.nav,
+    querySelectorAll: () => [],
+    addEventListener: listen(handlers.document),
+    removeEventListener: unlisten(handlers.document),
+  };
+
+  const folderCore = launcher.createLauncherCore({
+    t: (key) => key,
+    isEnabled: () => true,
+    read: () => null,
+    write: () => {},
+    listPanels: () => [{ id: 'plugins', label: '插件' }],
+  });
+  folderCore.start();
+  assert.equal(folderCore.__debug.getNav(), host.nav, 'the core attaches to the host panel list');
+  folderCore.__debug.setState({
+    order: ['plugins', 'group:g'],
+    groups: { g: { id: 'g', name: 'G', items: ['plugins'] } },
+  });
+  assert.deepEqual(folderCore.__debug.getState().groups.g.items, ['plugins'], 'the folder holds the host panel');
+  const anchor = host.rows[0].row;
+  folderCore.__debug.openFolder('g', anchor);
+  assert.ok(folderCore.__debug.getPopup() !== null, 'the folder flyout opens');
+
+  // Streaming content scrolls the transcript, then the sidebar re-renders.
+  fire(handlers.window, 'scroll', { target: { contains: () => false } });
+  assert.ok(folderCore.__debug.getPopup() !== null, 'scrolling the transcript keeps the flyout open');
+  fire(handlers.window, 'resize', { target: { contains: () => false } });
+  assert.ok(folderCore.__debug.getPopup() !== null, 'a resize keeps the flyout open');
+
+  // The host rebuilds the sidebar, so the anchor node is gone.
+  anchor.isConnected = false;
+  folderCore.sync();
+  assert.ok(folderCore.__debug.getPopup() !== null, 'a rebuilt sidebar never closes the flyout');
+
+  // An outside press is still a dismissal, and stopping closes it too.
+  fire(handlers.document, 'pointerdown', { target: { contains: () => false } });
+  assert.equal(folderCore.__debug.getPopup(), null, 'an outside press still dismisses the flyout');
+  folderCore.__debug.openFolder('g', folderCore.__debug.getNav());
+  assert.ok(folderCore.__debug.getPopup() !== null, 'the flyout reopens');
+  folderCore.stop();
+  assert.equal(folderCore.__debug.getPopup(), null, 'stopping the launcher closes the flyout');
+
+  globalThis.document = savedDocument;
+  globalThis.window = savedWindow;
+  globalThis.requestAnimationFrame = savedRaf;
+}
 
 // The launcher stylesheet keeps the adaptive column rule and the flyout layer.
 assert.ok(launcher.LAUNCHER_CSS.includes('repeat(auto-fill,minmax(58px,1fr))'), 'the grid derives columns from the sidebar width');

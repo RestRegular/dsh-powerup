@@ -11,6 +11,8 @@
       function JobStopOverlay({ jobs, ctx }) {
         const settings = useSettings();
         const [target, setTarget] = useState(null);
+        /** Live viewport rect of the stop button the panel is placed against. */
+        const [anchorRect, setAnchorRect] = useState(null);
         const [reason, setReason] = useState('');
         const [pending, setPending] = useState(false);
         const [error, setError] = useState(null);
@@ -22,6 +24,7 @@
         const close = useCallback(() => {
           sequenceRef.current += 1;
           setTarget(null);
+          setAnchorRect(null);
           setPending(false);
           setError(null);
         }, []);
@@ -45,12 +48,17 @@
             setReason('');
             setError(null);
             setPending(false);
-            setTarget({ ...resolved, rect: button.getBoundingClientRect() });
+            setAnchorRect(button.getBoundingClientRect());
+            setTarget({ ...resolved, anchorEl: button, rect: button.getBoundingClientRect() });
           };
           document.addEventListener('click', onClick, true);
           return () => document.removeEventListener('click', onClick, true);
         }, [jobs, settings.jobStop]);
 
+        /* The panel is placed against the stop button, so a scroll of the jobs
+           list or the transcript moves it instead of dismissing it: the host
+           keeps appending rows while a job streams, and closing the dialog on
+           every appended row made it unusable. Only an outside press closes. */
         useEffect(() => {
           if (target === null) return undefined;
           const onPointerDown = (event) => {
@@ -58,21 +66,24 @@
             if (panel !== null && event.target instanceof Node && panel.contains(event.target)) return;
             close();
           };
-          const onScroll = (event) => {
+          const reposition = (event) => {
             const panel = panelRef.current;
-            if (panel !== null && event.target instanceof Node && panel.contains(event.target)) return;
-            close();
+            if (panel !== null && event !== undefined && event.target instanceof Node && panel.contains(event.target)) return;
+            const anchor = target.anchorEl;
+            if (anchor === null || anchor === undefined || anchor.isConnected === false) return;
+            if (typeof anchor.getBoundingClientRect !== 'function') return;
+            const rect = anchor.getBoundingClientRect();
+            setAnchorRect((current) => (sameRect(current, rect) ? current : rect));
           };
-          const onResize = () => close();
           document.addEventListener('pointerdown', onPointerDown, true);
-          document.addEventListener('scroll', onScroll, true);
-          window.addEventListener('resize', onResize);
+          document.addEventListener('scroll', reposition, true);
+          window.addEventListener('resize', reposition);
           return () => {
             document.removeEventListener('pointerdown', onPointerDown, true);
-            document.removeEventListener('scroll', onScroll, true);
-            window.removeEventListener('resize', onResize);
+            document.removeEventListener('scroll', reposition, true);
+            window.removeEventListener('resize', reposition);
           };
-        }, [target, close]);
+        }, [target === null, target?.anchorEl, close]);
 
         // A settled job needs no stop dialog; close it when the roster says it
         // finished (another stop path, a producer exit, or our own request).
@@ -129,7 +140,7 @@
         };
 
         if (target === null) return null;
-        const placement = popoverPlacement({ getBoundingClientRect: () => target.rect }, 340, 300);
+        const placement = popoverPlacement({ getBoundingClientRect: () => anchorRect ?? target.rect }, 340, 300);
         // The body portal escapes every slot's stacking context, so the same
         // panel is above the host jobs menu (z-index 100) in both themes.
         return renderInBody(h('div', {

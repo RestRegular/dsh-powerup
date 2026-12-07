@@ -550,25 +550,40 @@
           return () => document.removeEventListener('pointerdown', onPointerDown, true);
         }, [view === null ? null : `${String(view.registryOpen)}:${String(view.listOpen)}`, closePopovers]);
 
-        // Scrolling the dialog or the page would leave a fixed panel behind;
-        // dismiss it instead. Scrolling inside the panel itself is allowed.
+        // A floating panel follows its trigger instead of being dismissed:
+        // the host scrolls and re-renders around it constantly, and closing on
+        // every scroll made the version/registry lists unusable. Scrolling
+        // inside the panel itself is ignored; only an outside press, Escape,
+        // or the trigger toggles it shut.
         useEffect(() => {
           if (view === null || (view.registryOpen !== true && view.listOpen !== true)) return undefined;
-          const onScroll = (event) => {
-            const target = event.target;
+          const reposition = (event) => {
+            const target = event === undefined || event === null ? null : event.target;
             if (target instanceof Node) {
               const insidePanel = [versionPanelRef.current, registryPanelRef.current]
                 .some((panel) => panel !== null && panel.contains(target));
               if (insidePanel) return;
             }
-            closePopovers();
+            const anchor = view.registryOpen === true ? registryRef.current : versionRef.current;
+            if (anchor === null || anchor === undefined || anchor.isConnected === false) return;
+            if (typeof anchor.getBoundingClientRect !== 'function') return;
+            const next = popoverPlacement(anchor, 280, view.registryOpen === true ? 220 : 260);
+            setView((current) => {
+              if (current === null) return current;
+              if (current.registryOpen === true) {
+                return sameRect(current.registryPopover, next) ? current : { ...current, registryPopover: next };
+              }
+              if (current.listOpen === true) {
+                return sameRect(current.listPopover, next) ? current : { ...current, listPopover: next };
+              }
+              return current;
+            });
           };
-          const onResize = () => closePopovers();
-          document.addEventListener('scroll', onScroll, true);
-          window.addEventListener('resize', onResize);
+          document.addEventListener('scroll', reposition, true);
+          window.addEventListener('resize', reposition);
           return () => {
-            document.removeEventListener('scroll', onScroll, true);
-            window.removeEventListener('resize', onResize);
+            document.removeEventListener('scroll', reposition, true);
+            window.removeEventListener('resize', reposition);
           };
         }, [view === null ? null : `${String(view.registryOpen)}:${String(view.listOpen)}`, closePopovers]);
 

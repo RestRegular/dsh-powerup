@@ -248,8 +248,12 @@ entries other plugins add) become an icon grid instead of a one-per-row list:
   the grid opens a small action menu at the pointer with **Open Power-Up
   settings** (`layout.selectPanel('powerup')`). The menu is a plain DOM node
   appended to `<body>` — the launcher cannot render React — so it carries its
-  own stylesheet, positions itself with a viewport clamp, and closes on outside
-  pointer-down, `Escape`, resize or scroll. Optional sub-features contribute
+  own stylesheet, positions itself with a viewport clamp, and closes only on an
+  outside pointer-down or `Escape`. Scrolling and resizing never dismiss it: the
+  host scrolls its transcript and re-renders the sidebar while a response
+  streams, so the menu re-clamps itself into the viewport and refreshes its
+  entry list in place instead of vanishing under the pointer. Optional
+  sub-features contribute
   extra entries through the shared `launcherMenuEntries` registry, which is how
   the opt-in **Install plugin** entry joins the same menu: right-clicking a
   specific tile makes that entry open *that* plugin's install card — the same
@@ -400,6 +404,15 @@ client-side remove+install, so a self-install can be started from either place.
   The typed reason goes to `POST /dsh-powerup/api/job-kill`, which calls the
   registry's `kill(id, session, reason)` — the same admission the built-in
   Remote uses, with the reason settlement merges into the job's `detail` line.
+- **A floating surface is dismissed by the user, not by the host.** Every popup
+  the plugin owns (launcher action menu and folder flyout, trajectory context
+  menu, stop-reason dialog, version and registry lists) treats scrolling and
+  resizing as repositioning events: the transcript scrolls itself while a
+  response streams, and the sidebar re-renders on every pin or status change, so
+  a surface that closed on `scroll` vanished under the pointer exactly when the
+  user was reading it. They close only on an outside pointer-down, `Escape`, or
+  their own action — and the ones anchored to a node re-resolve that node (or
+  re-clamp the pointer position) when the host replaces it.
 - **The launcher upgrades the host list in place.** It never re-renders the
   host's own panel rows: it marks the `<nav>`, applies grid/tile CSS, appends
   synthetic folder tiles, hides the rows that moved into a folder with an

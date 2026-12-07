@@ -266,6 +266,8 @@
         let drag = null;
         let popup = null;
         let popupDrag = null;
+        /** One reposition per frame while the host keeps scrolling. */
+        let popupPositionQueued = false;
 
         function warn(message, error) {
           try {
@@ -731,6 +733,10 @@
               if (state.groups[popup.groupId] === undefined) closePopup();
               else refreshPopup();
             }
+            /* The host re-renders the sidebar constantly (a new session, a
+               pin, a status dot). Keep an open action menu in step instead of
+               leaving it with a stale entry list. */
+            if (actionMenu !== null) refreshActionMenu();
           } catch (error) {
             warn('launcher sync failed:', error);
           } finally {
@@ -777,8 +783,8 @@
           document.addEventListener('pointerdown', onPopupOutside, true);
           document.addEventListener('keydown', onPopupKey, true);
           if (typeof window !== 'undefined' && window !== null && typeof window.addEventListener === 'function') {
-            window.addEventListener('resize', closePopup, true);
-            window.addEventListener('scroll', onPopupScroll, true);
+            window.addEventListener('resize', onPopupViewportChange, true);
+            window.addEventListener('scroll', onPopupViewportChange, true);
           }
         }
 
@@ -790,8 +796,8 @@
           document.removeEventListener('pointerdown', onPopupOutside, true);
           document.removeEventListener('keydown', onPopupKey, true);
           if (typeof window !== 'undefined' && window !== null && typeof window.removeEventListener === 'function') {
-            window.removeEventListener('resize', closePopup, true);
-            window.removeEventListener('scroll', onPopupScroll, true);
+            window.removeEventListener('resize', onPopupViewportChange, true);
+            window.removeEventListener('scroll', onPopupViewportChange, true);
           }
           element.classList.remove('is-open');
           const remove = () => {
@@ -821,10 +827,31 @@
           closePopup();
         }
 
-        function onPopupScroll(event) {
+        /**
+         * Scrolling and resizing are not dismissals. The host scrolls its own
+         * transcript while a response streams and appends rows as it goes; a
+         * resize can come from the devtools or a zoom. Only an outside press,
+         * `Escape`, or the folder going away closes the flyout, so follow the
+         * anchor instead of tearing the panel down.
+         */
+        function onPopupViewportChange(event) {
           if (popup === null) return;
-          if (typeof popup.element.contains === 'function' && popup.element.contains(event.target)) return;
-          closePopup();
+          const target = event === null || event === undefined ? null : event.target;
+          if (target !== null && target !== undefined
+            && typeof popup.element.contains === 'function' && popup.element.contains(target)) return;
+          schedulePopupPosition();
+        }
+
+        /** Coalesce position updates coming from host re-renders and scrolls. */
+        function schedulePopupPosition() {
+          if (popup === null || popupPositionQueued) return;
+          popupPositionQueued = true;
+          const run = () => {
+            popupPositionQueued = false;
+            if (popup !== null) positionPopup();
+          };
+          if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+          else run();
         }
 
         // ----------------------------------------------------------------
@@ -840,10 +867,113 @@
           document.removeEventListener('pointerdown', onActionMenuOutside, true);
           document.removeEventListener('keydown', onActionMenuKey, true);
           if (typeof window !== 'undefined' && window !== null && typeof window.removeEventListener === 'function') {
-            window.removeEventListener('resize', closeActionMenu, true);
-            window.removeEventListener('scroll', closeActionMenu, true);
+            window.removeEventListener('resize', onActionMenuViewportChange, true);
+            window.removeEventListener('scroll', onActionMenuViewportChange, true);
           }
           element.remove();
+        }
+
+        /**
+         * The menu is anchored to a pointer position, not to a node, so a
+         * scroll or a resize can never invalidate it: clamp it back into the
+         * viewport and keep it open. Only an outside press, `Escape`, or an
+         * explicit action dismisses it — the host appends transcript rows and
+         * scrolls them into view while a response streams, and that must not
+         * tear down a menu the user is reading.
+         */
+        function onActionMenuViewportChange(event) {
+          if (actionMenu === null) return;
+          const target = event === null || event === undefined ? null : event.target;
+          if (target !== null && target !== undefined
+            && typeof actionMenu.element.contains === 'function' && actionMenu.element.contains(target)) return;
+          positionActionMenu();
+        }
+
+        /** Clamp the open menu into the viewport, keeping its pointer origin. */
+        function positionActionMenu() {
+          if (actionMenu === null) return;
+          const element = actionMenu.element;
+          const width = element.offsetWidth || 200;
+          const height = element.offsetHeight || 80;
+          const viewWidth = (typeof window !== 'undefined' && window !== null && window.innerWidth) || 1280;
+          const viewHeight = (typeof window !== 'undefined' && window !== null && window.innerHeight) || 900;
+          const margin = 10;
+          element.style.left = Math.round(Math.max(margin, Math.min(actionMenu.x, viewWidth - width - margin))) + 'px';
+          element.style.top = Math.round(Math.max(margin, Math.min(actionMenu.y, viewHeight - height - margin))) + 'px';
+        }
+
+        /** A stable signature of the menu's current entries, for refresh checks. */
+        function actionMenuSignature(entries) {
+          return entries
+            .map((entry) => (entry.separator === true ? '|' : `${entry.id}\u0000${entry.label ?? ''}`))
+            .join('\u0001');
+        }
+
+        /**
+         * Re-read the entries while the menu is open. A sub-feature that
+         * appears or disappears (an installable plugin, a settings page) must
+         * change the menu in place instead of leaving a stale list behind.
+         */
+        function refreshActionMenu() {
+          if (actionMenu === null) return;
+          const entries = currentMenuEntries(actionMenu.target);
+          if (entries.length === 0) {
+            closeActionMenu();
+            return;
+          }
+          if (actionMenuSignature(entries) === actionMenu.signature) {
+            positionActionMenu();
+            return;
+          }
+          actionMenu.signature = actionMenuSignature(entries);
+          actionMenu.entries = entries;
+          fillActionMenu(actionMenu.element, entries);
+          positionActionMenu();
+        }
+
+        /** Build the menu rows into an existing menu element. */
+        function fillActionMenu(element, entries) {
+          element.textContent = '';
+          for (const entry of entries) {
+            if (entry.separator === true) {
+              const sep = document.createElement('div');
+              sep.className = 'dsh-powerup-action-menu-sep';
+              sep.setAttribute('role', 'separator');
+              element.appendChild(sep);
+              continue;
+            }
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'dsh-powerup-action-menu-item';
+            item.setAttribute('role', 'menuitem');
+            if (typeof entry.id === 'string' && entry.id !== '') item.setAttribute('data-powerup-menu-entry', entry.id);
+            if (typeof entry.icon === 'string' && entry.icon !== '') {
+              const icon = document.createElement('span');
+              icon.className = 'dsh-powerup-action-menu-icon';
+              icon.setAttribute('aria-hidden', 'true');
+              icon.innerHTML = entry.icon;
+              item.appendChild(icon);
+            }
+            const label = document.createElement('span');
+            label.className = 'dsh-powerup-action-menu-label';
+            label.textContent = typeof entry.label === 'string' && entry.label !== '' ? entry.label : entry.id;
+            item.appendChild(label);
+            if (typeof entry.hint === 'string' && entry.hint !== '') {
+              item.setAttribute('title', entry.hint);
+              item.setAttribute('aria-label', entry.hint);
+            }
+            item.addEventListener('click', (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              closeActionMenu();
+              try {
+                entry.run();
+              } catch (error) {
+                warn('launcher menu entry failed:', error);
+              }
+            });
+            element.appendChild(item);
+          }
         }
 
         function onActionMenuOutside(event) {
@@ -938,61 +1068,16 @@
           element.className = 'dsh-powerup-action-menu';
           element.setAttribute('role', 'menu');
           element.setAttribute('aria-label', t('launcher.menuTitle'));
-          for (const entry of entries) {
-            if (entry.separator === true) {
-              const sep = document.createElement('div');
-              sep.className = 'dsh-powerup-action-menu-sep';
-              sep.setAttribute('role', 'separator');
-              element.appendChild(sep);
-              continue;
-            }
-            const item = document.createElement('button');
-            item.type = 'button';
-            item.className = 'dsh-powerup-action-menu-item';
-            item.setAttribute('role', 'menuitem');
-            if (typeof entry.id === 'string' && entry.id !== '') item.setAttribute('data-powerup-menu-entry', entry.id);
-            if (typeof entry.icon === 'string' && entry.icon !== '') {
-              const icon = document.createElement('span');
-              icon.className = 'dsh-powerup-action-menu-icon';
-              icon.setAttribute('aria-hidden', 'true');
-              icon.innerHTML = entry.icon;
-              item.appendChild(icon);
-            }
-            const label = document.createElement('span');
-            label.className = 'dsh-powerup-action-menu-label';
-            label.textContent = typeof entry.label === 'string' && entry.label !== '' ? entry.label : entry.id;
-            item.appendChild(label);
-            if (typeof entry.hint === 'string' && entry.hint !== '') {
-              item.setAttribute('title', entry.hint);
-              item.setAttribute('aria-label', entry.hint);
-            }
-            item.addEventListener('click', (event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              closeActionMenu();
-              try {
-                entry.run();
-              } catch (error) {
-                warn('launcher menu entry failed:', error);
-              }
-            });
-            element.appendChild(item);
-          }
+          fillActionMenu(element, entries);
           if (element.childElementCount === 0) return;
           document.body.appendChild(element);
-          actionMenu = { element };
-          const width = element.offsetWidth || 200;
-          const height = element.offsetHeight || 80;
-          const viewWidth = (typeof window !== 'undefined' && window !== null && window.innerWidth) || 1280;
-          const viewHeight = (typeof window !== 'undefined' && window !== null && window.innerHeight) || 900;
-          const margin = 10;
-          element.style.left = Math.round(Math.max(margin, Math.min(x, viewWidth - width - margin))) + 'px';
-          element.style.top = Math.round(Math.max(margin, Math.min(y, viewHeight - height - margin))) + 'px';
+          actionMenu = { element, x, y, target, entries, signature: actionMenuSignature(entries) };
+          positionActionMenu();
           document.addEventListener('pointerdown', onActionMenuOutside, true);
           document.addEventListener('keydown', onActionMenuKey, true);
           if (typeof window !== 'undefined' && window !== null && typeof window.addEventListener === 'function') {
-            window.addEventListener('resize', closeActionMenu, true);
-            window.addEventListener('scroll', closeActionMenu, true);
+            window.addEventListener('resize', onActionMenuViewportChange, true);
+            window.addEventListener('scroll', onActionMenuViewportChange, true);
           }
           const first = element.querySelector('[role="menuitem"]');
           if (first !== null && typeof first.focus === 'function') first.focus();
@@ -1016,11 +1101,24 @@
 
         function positionPopup() {
           if (popup === null) return;
+          /* The host replaces sidebar rows on its own re-renders; a folder
+             button that was rebuilt is still the right anchor, so re-resolve
+             it by group id before giving up on the current node. */
+          if (popup.anchor === null || popup.anchor === undefined
+            || popup.anchor.isConnected === false
+            || typeof popup.anchor.getBoundingClientRect !== 'function') {
+            const live = folderButtons.get(popup.groupId);
+            if (live !== undefined && live !== null && live.isConnected === true) popup.anchor = live;
+          }
           const anchor = popup.anchor;
           const element = popup.element;
           if (anchor === null || anchor === undefined || typeof anchor.getBoundingClientRect !== 'function') return;
           const rect = anchor.getBoundingClientRect();
-          if (rect.width === 0 && rect.height === 0) return;
+          if (rect.width === 0 && rect.height === 0) {
+            /* No geometry yet (a collapsed sidebar, a hidden tile): keep the
+               panel where it is rather than snapping it to the corner. */
+            return;
+          }
           const width = element.offsetWidth || 0;
           const height = element.offsetHeight || 0;
           const viewWidth = (typeof window !== 'undefined' && window !== null && window.innerWidth) || 1280;
@@ -1817,6 +1915,12 @@
             rowOpensMenu,
             currentMenuEntries,
             resetLauncherLayout,
+            getActionMenu: () => actionMenu,
+            openActionMenu,
+            closeActionMenu,
+            refreshActionMenu,
+            getPopup: () => popup,
+            openFolder,
           },
         };
       }

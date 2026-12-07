@@ -120,6 +120,7 @@
           ensureRestartBar,
           updateButtonLabel,
           popoverPlacement,
+          sameRect,
           rowKeyParts,
           rowRecordId,
           rowStepId,

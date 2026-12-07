@@ -8,6 +8,8 @@
         const [position, setPosition] = useState(null);
         const menuRef = useRef(null);
         const toastTimer = useRef(null);
+        /** Pointer origin of the open menu, so a resize can re-clamp it. */
+        const originRef = useRef(null);
 
         const t = useCallback((key, params) => translateCurrent(key, params), []);
 
@@ -30,6 +32,24 @@
         const close = useCallback(() => {
           setMenu(null);
           setPosition(null);
+          originRef.current = null;
+        }, []);
+
+        /**
+         * Keep the open menu inside the viewport after a resize or a zoom.
+         * It is anchored to a pointer position, not to a node, so nothing the
+         * host does to the transcript can invalidate it.
+         */
+        const reclamp = useCallback(() => {
+          const node = menuRef.current;
+          const origin = originRef.current;
+          if (node === null || origin === null || typeof node.getBoundingClientRect !== 'function') return;
+          const rect = node.getBoundingClientRect();
+          const maxX = Math.max(MENU_GAP, window.innerWidth - rect.width - MENU_GAP);
+          const maxY = Math.max(MENU_GAP, window.innerHeight - rect.height - MENU_GAP);
+          const x = Math.min(Math.max(MENU_GAP, origin.x), maxX);
+          const y = Math.min(Math.max(MENU_GAP, origin.y), maxY);
+          setPosition((current) => (current !== null && current.x === x && current.y === y ? current : { x, y }));
         }, []);
 
         const runAction = useCallback(async (item) => {
@@ -66,6 +86,7 @@
               x = rect.left + Math.min(24, rect.width / 2);
               y = rect.top + Math.min(24, rect.height / 2);
             }
+            originRef.current = { x, y };
             setPosition({ x, y });
             setMenu({
               x,
@@ -83,26 +104,25 @@
           const onKeyDown = (event) => {
             if (event.key === 'Escape') close();
           };
-          const onScroll = (event) => {
-            if (menuRef.current !== null && event.target instanceof Node && menuRef.current.contains(event.target)) return;
-            close();
-          };
-          const onResize = () => close();
+          /* Scrolling is not a dismissal: the host scrolls the transcript
+             while a response streams, and a pointer-anchored menu does not
+             move with it. A resize only re-clamps the menu; leaving the window
+             is a real user action, so blur still dismisses it. */
+          const onResize = () => reclamp();
+          const onBlur = () => close();
           document.addEventListener('contextmenu', onContextMenu, true);
           document.addEventListener('pointerdown', onPointerDown, true);
           document.addEventListener('keydown', onKeyDown, true);
-          document.addEventListener('scroll', onScroll, true);
           window.addEventListener('resize', onResize);
-          window.addEventListener('blur', onResize);
+          window.addEventListener('blur', onBlur);
           return () => {
             document.removeEventListener('contextmenu', onContextMenu, true);
             document.removeEventListener('pointerdown', onPointerDown, true);
             document.removeEventListener('keydown', onKeyDown, true);
-            document.removeEventListener('scroll', onScroll, true);
             window.removeEventListener('resize', onResize);
-            window.removeEventListener('blur', onResize);
+            window.removeEventListener('blur', onBlur);
           };
-        }, [settings.contextMenu, close, t, ctx, notify]);
+        }, [settings.contextMenu, close, reclamp, t, ctx, notify]);
 
         useLayoutEffect(() => {
           if (menu === null || menuRef.current === null) return;
@@ -188,4 +208,3 @@
         ),
       );
       }
-
