@@ -49,7 +49,7 @@
               keyRef.current = nextKey;
               setFlowKey(nextKey);
             }
-            if (found !== null) applyQuickReplyTextVisibility(found.block, found.flowKey);
+            if (found !== null) applyQuickReplyBlocksVisibility(found.blocks, found.flowKey);
             const nextRevealed = isQuickReplySourceRevealed(nextKey);
             setRevealed((current) => (current === nextRevealed ? current : nextRevealed));
             return found !== null;
@@ -74,7 +74,7 @@
           keyRef.current = key;
           setFlowKey(key);
           setRevealed(next);
-          if (found !== null) applyQuickReplyTextVisibility(found.block, found.flowKey);
+          if (found !== null) applyQuickReplyBlocksVisibility(found.blocks, found.flowKey);
         }, []);
 
         const probe = h('span', { ref: probeRef, hidden: true, 'aria-hidden': 'true' });

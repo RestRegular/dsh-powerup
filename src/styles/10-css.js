@@ -384,7 +384,12 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
 .dsh-powerup-theme-toggle:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dsh-powerup-theme-toggle:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 .dsh-powerup-theme-toggle svg{width:16px;height:16px}
-@media (prefers-reduced-motion:reduce){.dsh-powerup-theme-toggle{transition:none}}
+/* Page refresh button that sits immediately after the theme toggle. */
+.dsh-powerup-page-refresh{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;margin:0;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background .12s ease,color .12s ease}
+.dsh-powerup-page-refresh:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsh-powerup-page-refresh:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+.dsh-powerup-page-refresh svg{width:16px;height:16px}
+@media (prefers-reduced-motion:reduce){.dsh-powerup-theme-toggle,.dsh-powerup-page-refresh{transition:none}}
 `;
 
       const RENDERING_CSS = `

@@ -116,15 +116,20 @@
           // still being written, so hiding it would flash an empty gap.
           const streaming = typeof row.querySelector === 'function' && row.querySelector('[data-streaming]') !== null;
           const flowKey = row.getAttribute('data-chat-flow-key') ?? '';
-          const hit = findQuickReplyBlockInRow(row);
-          if (hit === null) continue;
+          // Apply visibility to every sentinel block in this reply, not just
+          // the last one. When the model emits several fenced blocks, every
+          // raw block is hidden so only the parsed options are shown; the
+          // buttons are built from the last parseable block only.
+          const hits = findQuickReplyBlocksInRow(row);
+          if (hits.length === 0) continue;
           if (streaming) continue;
-          applyQuickReplyTextVisibility(hit.block, flowKey);
+          for (const hit of hits) applyQuickReplyTextVisibility(hit.block, flowKey);
           if (live !== null) continue;
-          const options = parseQuickReplyTextOptions(hit.text);
+          const last = hits[hits.length - 1];
+          const options = parseQuickReplyTextOptions(last.text);
           if (options.length === 0) continue;
           if (hasUserRowAfter(sessionId, row)) continue;
-          live = { block: hit.block, options, flowKey };
+          live = { block: last.block, options, flowKey };
         }
         return live;
       }
@@ -146,18 +151,28 @@
         return result;
       }
 
-      /** The last sentinel block inside one reply row, with its raw text. */
-      function findQuickReplyBlockInRow(row) {
-        if (row === null || row === undefined || typeof row.querySelectorAll !== 'function') return null;
+      /**
+       * All sentinel blocks inside one reply row, in document order, each with
+       * its raw text. Older replies may carry several fenced blocks; callers
+       * hide every one of them and parse options out of the last one only.
+       */
+      function findQuickReplyBlocksInRow(row) {
+        if (row === null || row === undefined || typeof row.querySelectorAll !== 'function') return [];
         const blocks = Array.from(row.querySelectorAll('.md-code-block'));
-        for (let cursor = blocks.length - 1; cursor >= 0; cursor -= 1) {
-          const block = blocks[cursor];
+        const found = [];
+        for (const block of blocks) {
           const content = block.querySelector('[data-code-block-content]');
           const text = content === null ? '' : content.textContent ?? '';
           if (!isQuickReplyTextBlock(text)) continue;
-          return { block, text };
+          found.push({ block, text });
         }
-        return null;
+        return found;
+      }
+
+      /** The last sentinel block inside one reply row, with its raw text. */
+      function findQuickReplyBlockInRow(row) {
+        const found = findQuickReplyBlocksInRow(row);
+        return found.length === 0 ? null : found[found.length - 1];
       }
 
       /**
@@ -188,9 +203,15 @@
             // No turn number to match on: keep only rows before this tail.
             continue;
           }
-          const hit = findQuickReplyBlockInRow(row);
-          if (hit === null) continue;
-          found = { block: hit.block, flowKey: row.getAttribute('data-chat-flow-key') ?? '' };
+          const hits = findQuickReplyBlocksInRow(row);
+          if (hits.length === 0) continue;
+          // Return *all* blocks of that reply so the source toggle can flip
+          // every raw block together when the model emitted several.
+          found = {
+            blocks: hits.map((hit) => hit.block),
+            block: hits[hits.length - 1].block,
+            flowKey: row.getAttribute('data-chat-flow-key') ?? '',
+          };
         }
         return found;
       }
@@ -229,5 +250,20 @@
         if (block.style !== undefined && block.style.display !== display) block.style.display = display;
         const seat = typeof block.closest === 'function' ? block.closest('[class*="fenceSeat"]') : null;
         if (seat !== null && seat !== undefined && seat.style.display !== display) seat.style.display = display;
+        return revealed;
+      }
+
+      /**
+       * Apply the user's choice to every raw block of one reply at once, so a
+       * reply with several fenced blocks reveals/hides them together.
+       * @param {Element[]} blocks
+       * @param {string} flowKey
+       */
+      function applyQuickReplyBlocksVisibility(blocks, flowKey) {
+        if (!Array.isArray(blocks)) return false;
+        let revealed = false;
+        for (const block of blocks) {
+          revealed = applyQuickReplyTextVisibility(block, flowKey) || revealed;
+        }
         return revealed;
       }

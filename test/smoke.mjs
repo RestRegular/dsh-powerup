@@ -1755,39 +1755,49 @@ assert.ok(JSON.stringify(scrollTopTree).includes('currentColor'), 'the back-to-t
   const savedCreate = globalThis.document.createElement;
   const savedObserver = globalThis.MutationObserver;
   globalThis.document.querySelector = (sel) => sel === '[class*="logoRow"]' ? brandRow : null;
-  let created = null;
+  const created = [];
   globalThis.document.createElement = () => {
-    created = {
+    const node = {
       style: {}, attributes: {}, isConnected: false,
       setAttribute(n, v) { this.attributes[n] = v; },
       getAttribute(n) { return this.attributes[n] ?? null; },
       addEventListener(type, listener) { this._listener = listener; },
       remove() { this.isConnected = false; brandRow.children = brandRow.children.filter((c) => c !== this); },
     };
-    return created;
+    created.push(node);
+    return node;
   };
   globalThis.MutationObserver = undefined;
   let enabled = false;
   let theme = { preference: 'system', active: { colorScheme: 'light' } };
   let lastSet = null;
+  let reloads = 0;
   const core = switcher.createThemeToggleCore({
     t: (key) => key,
     isEnabled: () => enabled,
     getTheme: () => theme,
     setTheme: (id) => { lastSet = id; theme = { preference: id, active: { colorScheme: id } }; },
+    reload: () => { reloads += 1; },
   });
   core.start();
-  assert.equal(brandRow.children.length, 0, 'the theme button stays hidden while the feature is disabled');
+  assert.equal(brandRow.children.length, 0, 'the buttons stay hidden while the feature is disabled');
   enabled = true;
   core.sync();
-  assert.equal(brandRow.children.length, 1, 'enabling the feature injects the sidebar button');
-  created._listener({ preventDefault() {}, stopPropagation() {} });
+  assert.equal(brandRow.children.length, 2, 'enabling the feature injects the theme and refresh buttons');
+  const themeButton = created[0];
+  const refreshButton = created[1];
+  assert.equal(themeButton.getAttribute('data-powerup-theme-toggle'), '', 'the first button is the theme toggle');
+  assert.equal(refreshButton.getAttribute('data-powerup-page-refresh'), '', 'the second button is the page refresh');
+  assert.equal(refreshButton.getAttribute('aria-label'), 'pageRefresh.label', 'the refresh button is labelled');
+  themeButton._listener({ preventDefault() {}, stopPropagation() {} });
   assert.equal(lastSet, 'dark', 'a click in light mode switches to dark');
-  created._listener({ preventDefault() {}, stopPropagation() {} });
+  themeButton._listener({ preventDefault() {}, stopPropagation() {} });
   assert.equal(lastSet, 'light', 'a click in dark mode switches back to light');
+  refreshButton._listener({ preventDefault() {}, stopPropagation() {} });
+  assert.equal(reloads, 1, 'clicking the refresh button reloads the DSH page');
   enabled = false;
   core.sync();
-  assert.equal(brandRow.children.length, 0, 'disabling the feature removes the sidebar button');
+  assert.equal(brandRow.children.length, 0, 'disabling the feature removes both sidebar buttons');
   core.stop();
   globalThis.document.querySelector = savedQuerySelector;
   globalThis.document.createElement = savedCreate;
@@ -1995,6 +2005,46 @@ for (const key of ['quickReplies.insert']) {
   window.clearTimeout = savedClearTimeout;
   assert.ok(/dsh-powerup-quick-replies-source\{[^}]*width:calc\(28px/u.test(update.QUICK_REPLIES_CSS),
     'the toggle reuses the host action-button metrics');
+
+  // Several sentinel blocks in one reply: every raw block is hidden, but only
+  // the last parseable block supplies the buttons.
+  {
+    const multi = new FakeNode('div', 'chat');
+    multi.setAttribute('data-conversation-session', 's-multi');
+    const row = new FakeNode('div', 'row');
+    row.setAttribute('data-chat-flow-kind', 'assistant-step');
+    row.setAttribute('data-chat-group-part', 'response');
+    row.setAttribute('data-chat-flow-key', 'flow-multi');
+    row.setAttribute('data-chat-turn', '1');
+    const first = makeBlock('@quick-replies\n旧选项 :: 旧消息');
+    const second = makeBlock('@quick-replies\n新选项 :: 新消息');
+    row.appendChild(first);
+    row.appendChild(second);
+    multi.appendChild(row);
+    const tail = new FakeNode('div', 'turnTail');
+    tail.setAttribute('data-turn-tail', '1');
+    const probe = new FakeNode('span', '');
+    tail.appendChild(probe);
+    multi.appendChild(tail);
+    document.querySelectorAll = (selector) => multi.querySelectorAll(selector);
+    assert.equal(typeof update.findQuickReplyBlocksInRow, 'function', 'all blocks of a reply are exported');
+    assert.equal(update.findQuickReplyBlocksInRow(row).length, 2, 'both sentinel blocks are found');
+    const picked = update.findQuickReplyTextBlock('s-multi');
+    assert.ok(picked !== null, 'a reply with several blocks still yields options');
+    assert.deepEqual(picked.options, [{ label: '新选项', message: '新消息' }],
+      'only the last block becomes the final options');
+    assert.equal(first.style.display, 'none', 'the first raw block is hidden too');
+    assert.equal(second.style.display, 'none', 'the last raw block is hidden');
+    // The source toggle flips every block of the reply together.
+    const nearMulti = update.findQuickReplySourceNear(probe);
+    assert.equal(nearMulti.blocks.length, 2, 'the toggle resolves all blocks of the reply');
+    update.applyQuickReplyBlocksVisibility(nearMulti.blocks, nearMulti.flowKey);
+    update.setQuickReplySourceRevealed('flow-multi', true);
+    update.applyQuickReplyBlocksVisibility(nearMulti.blocks, nearMulti.flowKey);
+    assert.equal(first.style.display, '', 'revealing the source shows the first block');
+    assert.equal(second.style.display, '', 'revealing the source shows the second block');
+    update.setQuickReplySourceRevealed('flow-multi', false);
+  }
 
   // Every turn renders its own tail, so the button must resolve the reply of
   // ITS turn: an older turn's block is never flipped by a newer turn's button.

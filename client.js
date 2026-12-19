@@ -148,6 +148,7 @@
           'theme.osFailed': '系统主题切换失败，仅切换了 DSH 主题',
           'theme.toLight': '切换到亮色模式',
           'theme.toDark': '切换到暗色模式',
+          'pageRefresh.label': '刷新 DSH 页面',
           'page.actions': '可用操作',
           'page.howTitle': '怎么用',
           'page.how1': '打开任意会话，切到顶部的「轨迹」视图。',
@@ -621,6 +622,7 @@
           'theme.osFailed': 'Could not switch the system theme; only the DSH theme changed',
           'theme.toLight': 'Switch to light mode',
           'theme.toDark': 'Switch to dark mode',
+          'pageRefresh.label': 'Refresh DSH page',
           'page.actions': 'What you can do',
           'page.howTitle': 'How to use it',
           'page.how1': 'Open a session and switch to the Trajectory view.',
@@ -5166,7 +5168,12 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
 .dsh-powerup-theme-toggle:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dsh-powerup-theme-toggle:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 .dsh-powerup-theme-toggle svg{width:16px;height:16px}
-@media (prefers-reduced-motion:reduce){.dsh-powerup-theme-toggle{transition:none}}
+/* Page refresh button that sits immediately after the theme toggle. */
+.dsh-powerup-page-refresh{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;margin:0;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background .12s ease,color .12s ease}
+.dsh-powerup-page-refresh:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsh-powerup-page-refresh:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+.dsh-powerup-page-refresh svg{width:16px;height:16px}
+@media (prefers-reduced-motion:reduce){.dsh-powerup-theme-toggle,.dsh-powerup-page-refresh{transition:none}}
 `;
 
       const RENDERING_CSS = `
@@ -6654,7 +6661,9 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
        * the active theme's colorScheme when the preference is `system`.
        * When `applySystem` is enabled, the click also asks the Host to flip the
        * operating system's light/dark mode and lets DSH follow the system.
-       * @param {{getTheme?: Function, setTheme?: Function, t?: Function, isEnabled?: Function, applySystem?: Function, notify?: Function}} deps
+       * A refresh button sits beside the theme toggle and reloads the DSH page,
+       * useful when a plugin update leaves the desktop client showing stale UI.
+       * @param {{getTheme?: Function, setTheme?: Function, t?: Function, isEnabled?: Function, applySystem?: Function, notify?: Function, reload?: Function}} deps
        */
       function createThemeToggleCore(deps) {
         const options = deps ?? {};
@@ -6664,14 +6673,19 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         const isEnabled = typeof options.isEnabled === 'function' ? options.isEnabled : () => true;
         const applySystem = typeof options.applySystem === 'function' ? options.applySystem : () => Promise.resolve({ ok: false });
         const notify = typeof options.notify === 'function' ? options.notify : () => {};
+        const reload = typeof options.reload === 'function'
+          ? options.reload
+          : () => { if (typeof location !== 'undefined') location.reload(); };
 
         let button = null;
+        let refreshButton = null;
         let observer = null;
         let started = false;
         let renderedMode = null;
 
         const SUN_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M12.8 3.2l-1.1 1.1M4.3 11.7l-1.1 1.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
         const MOON_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+        const REFRESH_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M13 8a5 5 0 1 1-1.46-3.54M13 2.6v2.6h-2.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
         function hasDocument() {
           return typeof document !== 'undefined' && document !== null
@@ -6717,9 +6731,15 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           const host = brandRow();
           if (host === null || !isEnabled()) {
             if (button !== null) { button.remove(); button = null; renderedMode = null; }
+            if (refreshButton !== null) { refreshButton.remove(); refreshButton = null; }
             return;
           }
-          if (button !== null && button.isConnected === true) { refresh(); return; }
+          if (button !== null && button.isConnected === true
+            && refreshButton !== null && refreshButton.isConnected === true) { refresh(); return; }
+          // One of the two was detached by a host re-render: drop both before
+          // recreating so the brand row never ends up with duplicate buttons.
+          if (button !== null) { button.remove(); button = null; }
+          if (refreshButton !== null) { refreshButton.remove(); refreshButton = null; }
           renderedMode = null;
           button = document.createElement('button');
           button.type = 'button';
@@ -6750,12 +6770,27 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           });
           refresh();
           host.appendChild(button);
+
+          refreshButton = document.createElement('button');
+          refreshButton.type = 'button';
+          refreshButton.className = 'dsh-powerup-page-refresh';
+          refreshButton.setAttribute('data-powerup-page-refresh', '');
+          refreshButton.setAttribute('aria-label', t('pageRefresh.label'));
+          refreshButton.setAttribute('title', t('pageRefresh.label'));
+          refreshButton.innerHTML = REFRESH_ICON;
+          refreshButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            reload();
+          });
+          host.appendChild(refreshButton);
         }
 
         function sync() {
           if (!started) return;
           if (!isEnabled()) {
             if (button !== null) { button.remove(); button = null; renderedMode = null; }
+            if (refreshButton !== null) { refreshButton.remove(); refreshButton = null; }
             return;
           }
           ensureButton();
@@ -6777,6 +6812,8 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           observer = null;
           if (button !== null) button.remove();
           button = null;
+          if (refreshButton !== null) refreshButton.remove();
+          refreshButton = null;
           renderedMode = null;
         }
 
@@ -6803,6 +6840,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
               try { if (typeof theme.setTheme === 'function') theme.setTheme(id); } catch { /* ignore */ }
             },
             notify: toastMessage,
+            reload: () => { if (typeof location !== 'undefined') location.reload(); },
             applySystem: (id) => {
               const scheme = id === 'dark' ? 'dark' : 'light';
               return fetch('/dsh-powerup/api/system-theme', {
@@ -12523,15 +12561,20 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           // still being written, so hiding it would flash an empty gap.
           const streaming = typeof row.querySelector === 'function' && row.querySelector('[data-streaming]') !== null;
           const flowKey = row.getAttribute('data-chat-flow-key') ?? '';
-          const hit = findQuickReplyBlockInRow(row);
-          if (hit === null) continue;
+          // Apply visibility to every sentinel block in this reply, not just
+          // the last one. When the model emits several fenced blocks, every
+          // raw block is hidden so only the parsed options are shown; the
+          // buttons are built from the last parseable block only.
+          const hits = findQuickReplyBlocksInRow(row);
+          if (hits.length === 0) continue;
           if (streaming) continue;
-          applyQuickReplyTextVisibility(hit.block, flowKey);
+          for (const hit of hits) applyQuickReplyTextVisibility(hit.block, flowKey);
           if (live !== null) continue;
-          const options = parseQuickReplyTextOptions(hit.text);
+          const last = hits[hits.length - 1];
+          const options = parseQuickReplyTextOptions(last.text);
           if (options.length === 0) continue;
           if (hasUserRowAfter(sessionId, row)) continue;
-          live = { block: hit.block, options, flowKey };
+          live = { block: last.block, options, flowKey };
         }
         return live;
       }
@@ -12553,18 +12596,28 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         return result;
       }
 
-      /** The last sentinel block inside one reply row, with its raw text. */
-      function findQuickReplyBlockInRow(row) {
-        if (row === null || row === undefined || typeof row.querySelectorAll !== 'function') return null;
+      /**
+       * All sentinel blocks inside one reply row, in document order, each with
+       * its raw text. Older replies may carry several fenced blocks; callers
+       * hide every one of them and parse options out of the last one only.
+       */
+      function findQuickReplyBlocksInRow(row) {
+        if (row === null || row === undefined || typeof row.querySelectorAll !== 'function') return [];
         const blocks = Array.from(row.querySelectorAll('.md-code-block'));
-        for (let cursor = blocks.length - 1; cursor >= 0; cursor -= 1) {
-          const block = blocks[cursor];
+        const found = [];
+        for (const block of blocks) {
           const content = block.querySelector('[data-code-block-content]');
           const text = content === null ? '' : content.textContent ?? '';
           if (!isQuickReplyTextBlock(text)) continue;
-          return { block, text };
+          found.push({ block, text });
         }
-        return null;
+        return found;
+      }
+
+      /** The last sentinel block inside one reply row, with its raw text. */
+      function findQuickReplyBlockInRow(row) {
+        const found = findQuickReplyBlocksInRow(row);
+        return found.length === 0 ? null : found[found.length - 1];
       }
 
       /**
@@ -12595,9 +12648,15 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             // No turn number to match on: keep only rows before this tail.
             continue;
           }
-          const hit = findQuickReplyBlockInRow(row);
-          if (hit === null) continue;
-          found = { block: hit.block, flowKey: row.getAttribute('data-chat-flow-key') ?? '' };
+          const hits = findQuickReplyBlocksInRow(row);
+          if (hits.length === 0) continue;
+          // Return *all* blocks of that reply so the source toggle can flip
+          // every raw block together when the model emitted several.
+          found = {
+            blocks: hits.map((hit) => hit.block),
+            block: hits[hits.length - 1].block,
+            flowKey: row.getAttribute('data-chat-flow-key') ?? '',
+          };
         }
         return found;
       }
@@ -12636,6 +12695,21 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         if (block.style !== undefined && block.style.display !== display) block.style.display = display;
         const seat = typeof block.closest === 'function' ? block.closest('[class*="fenceSeat"]') : null;
         if (seat !== null && seat !== undefined && seat.style.display !== display) seat.style.display = display;
+        return revealed;
+      }
+
+      /**
+       * Apply the user's choice to every raw block of one reply at once, so a
+       * reply with several fenced blocks reveals/hides them together.
+       * @param {Element[]} blocks
+       * @param {string} flowKey
+       */
+      function applyQuickReplyBlocksVisibility(blocks, flowKey) {
+        if (!Array.isArray(blocks)) return false;
+        let revealed = false;
+        for (const block of blocks) {
+          revealed = applyQuickReplyTextVisibility(block, flowKey) || revealed;
+        }
         return revealed;
       }
       // ------------------------------------------------------------------
@@ -12689,7 +12763,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
               keyRef.current = nextKey;
               setFlowKey(nextKey);
             }
-            if (found !== null) applyQuickReplyTextVisibility(found.block, found.flowKey);
+            if (found !== null) applyQuickReplyBlocksVisibility(found.blocks, found.flowKey);
             const nextRevealed = isQuickReplySourceRevealed(nextKey);
             setRevealed((current) => (current === nextRevealed ? current : nextRevealed));
             return found !== null;
@@ -12714,7 +12788,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           keyRef.current = key;
           setFlowKey(key);
           setRevealed(next);
-          if (found !== null) applyQuickReplyTextVisibility(found.block, found.flowKey);
+          if (found !== null) applyQuickReplyBlocksVisibility(found.blocks, found.flowKey);
         }, []);
 
         const probe = h('span', { ref: probeRef, hidden: true, 'aria-hidden': 'true' });
@@ -14921,8 +14995,10 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           findQuickReplyTextBlock,
           findQuickReplySourceNear,
           findQuickReplyBlockInRow,
+          findQuickReplyBlocksInRow,
           quickReplyRows,
           applyQuickReplyTextVisibility,
+          applyQuickReplyBlocksVisibility,
           isQuickReplySourceRevealed,
           setQuickReplySourceRevealed,
           toggleQuickReplySourceRevealed,
