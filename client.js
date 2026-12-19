@@ -138,6 +138,14 @@
           'page.promptsBrief': '为每个工作区保存可复用的提示词。',
           'page.jobStopBrief': '停止后台任务时顺手填写停止原因。',
           'page.updateBrief': '为第三方插件提供安装入口。',
+          'page.sidebarButtonsTitle': '侧边栏快捷按钮',
+          'page.sidebarButtonsBrief': '把亮暗切换、系统主题联动、页面刷新放进侧边栏，按需在「更多」里精确控制。',
+          'page.sidebarButtonsDesc': '在侧边栏顶部品牌行加入快捷按钮。主开关控制整组按钮；点「更多」可以精确控制每一个：亮暗切换、是否连同 Windows 系统主题一起切换、以及页面刷新按钮。',
+          'page.sidebarButtonsHow': '启用后，左侧边栏顶部品牌名旁会出现你勾选的按钮。点「更多」可单独开关亮暗切换、系统主题联动和页面刷新；关闭主开关则整组按钮一起消失。',
+          'page.themeToggleLabel': '亮暗模式切换按钮',
+          'page.themeToggleHint': '在侧边栏显示太阳/月亮图标，点击在亮色与暗色之间切换。',
+          'page.pageRefreshLabel': '页面刷新按钮',
+          'page.pageRefreshHint': '在侧边栏显示刷新图标，点击重新加载 DSH 页面；用于插件更新后桌面端仍渲染旧页面时手动刷新。',
           'page.themeTitle': '系统亮暗模式切换',
           'page.themeBrief': '在侧边栏点一下图标，在亮色与暗色之间切换。',
           'page.themeDesc': '在左侧边栏的品牌行加入一个主题切换按钮：点击即在亮色和暗色之间切换，图标随当前配色显示（暗色显示太阳，亮色显示月亮）。主题偏好交给 DSH 自身的主题服务保存，与系统设置里的「外观」保持一致。',
@@ -612,6 +620,14 @@
           'page.promptsBrief': 'Save reusable prompts per workspace.',
           'page.jobStopBrief': 'Leave a reason when stopping a background job.',
           'page.updateBrief': 'Add an install entry to third-party plugins.',
+          'page.sidebarButtonsTitle': 'Sidebar quick buttons',
+          'page.sidebarButtonsBrief': 'Put the theme toggle, system theme sync, and page refresh in the sidebar; fine-tune each under More.',
+          'page.sidebarButtonsDesc': 'Adds quick buttons to the sidebar brand row. The main switch controls the whole group; under More you can fine-tune each one: the light/dark toggle, whether to also switch the Windows system theme, and the page refresh button.',
+          'page.sidebarButtonsHow': 'Once enabled, the buttons you selected appear next to the brand name at the top of the left sidebar. Under More you can toggle the light/dark switch, system theme sync, and page refresh individually; the main switch hides the whole group.',
+          'page.themeToggleLabel': 'Light/dark mode button',
+          'page.themeToggleHint': 'Show a sun/moon icon in the sidebar; click to switch between light and dark.',
+          'page.pageRefreshLabel': 'Page refresh button',
+          'page.pageRefreshHint': 'Show a refresh icon in the sidebar; click to reload the DSH page, useful when a plugin update leaves the desktop client showing stale UI.',
           'page.themeTitle': 'Light/dark mode switch',
           'page.themeBrief': 'Toggle light and dark mode from a sidebar button.',
           'page.themeDesc': 'Adds a theme toggle button to the sidebar brand row: one click flips between light and dark, with the icon following the active palette (sun in dark mode, moon in light mode). The preference is persisted by DSH\'s own theme service, in sync with the Appearance setting.',
@@ -1106,8 +1122,10 @@
         update: true,
         locateSession: true,
         scrollToTop: true,
+        sidebarButtons: true,
         themeToggle: true,
         themeToggleSystem: false,
+        pageRefresh: true,
         contentRendering: true,
         dualSend: false,
         workspacePrompts: true,
@@ -1161,8 +1179,10 @@
           update: raw.update !== false,
           locateSession: raw.locateSession !== false,
           scrollToTop: raw.scrollToTop !== false,
+          sidebarButtons: raw.sidebarButtons !== false,
           themeToggle: raw.themeToggle !== false,
           themeToggleSystem: raw.themeToggleSystem === true,
+          pageRefresh: raw.pageRefresh !== false,
           contentRendering: raw.contentRendering !== false,
           dualSend: raw.dualSend === true,
           workspacePrompts: raw.workspacePrompts !== false,
@@ -6661,9 +6681,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
        * the active theme's colorScheme when the preference is `system`.
        * When `applySystem` is enabled, the click also asks the Host to flip the
        * operating system's light/dark mode and lets DSH follow the system.
-       * A refresh button sits beside the theme toggle and reloads the DSH page,
-       * useful when a plugin update leaves the desktop client showing stale UI.
-       * @param {{getTheme?: Function, setTheme?: Function, t?: Function, isEnabled?: Function, applySystem?: Function, notify?: Function, reload?: Function}} deps
+       * @param {{getTheme?: Function, setTheme?: Function, t?: Function, isEnabled?: Function, applySystem?: Function, notify?: Function}} deps
        */
       function createThemeToggleCore(deps) {
         const options = deps ?? {};
@@ -6673,19 +6691,14 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         const isEnabled = typeof options.isEnabled === 'function' ? options.isEnabled : () => true;
         const applySystem = typeof options.applySystem === 'function' ? options.applySystem : () => Promise.resolve({ ok: false });
         const notify = typeof options.notify === 'function' ? options.notify : () => {};
-        const reload = typeof options.reload === 'function'
-          ? options.reload
-          : () => { if (typeof location !== 'undefined') location.reload(); };
 
         let button = null;
-        let refreshButton = null;
         let observer = null;
         let started = false;
         let renderedMode = null;
 
         const SUN_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M12.8 3.2l-1.1 1.1M4.3 11.7l-1.1 1.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
         const MOON_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
-        const REFRESH_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M13 8a5 5 0 1 1-1.46-3.54M13 2.6v2.6h-2.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
         function hasDocument() {
           return typeof document !== 'undefined' && document !== null
@@ -6731,15 +6744,10 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           const host = brandRow();
           if (host === null || !isEnabled()) {
             if (button !== null) { button.remove(); button = null; renderedMode = null; }
-            if (refreshButton !== null) { refreshButton.remove(); refreshButton = null; }
             return;
           }
-          if (button !== null && button.isConnected === true
-            && refreshButton !== null && refreshButton.isConnected === true) { refresh(); return; }
-          // One of the two was detached by a host re-render: drop both before
-          // recreating so the brand row never ends up with duplicate buttons.
+          if (button !== null && button.isConnected === true) { refresh(); return; }
           if (button !== null) { button.remove(); button = null; }
-          if (refreshButton !== null) { refreshButton.remove(); refreshButton = null; }
           renderedMode = null;
           button = document.createElement('button');
           button.type = 'button';
@@ -6770,27 +6778,12 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           });
           refresh();
           host.appendChild(button);
-
-          refreshButton = document.createElement('button');
-          refreshButton.type = 'button';
-          refreshButton.className = 'dsh-powerup-page-refresh';
-          refreshButton.setAttribute('data-powerup-page-refresh', '');
-          refreshButton.setAttribute('aria-label', t('pageRefresh.label'));
-          refreshButton.setAttribute('title', t('pageRefresh.label'));
-          refreshButton.innerHTML = REFRESH_ICON;
-          refreshButton.addEventListener('click', (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            reload();
-          });
-          host.appendChild(refreshButton);
         }
 
         function sync() {
           if (!started) return;
           if (!isEnabled()) {
             if (button !== null) { button.remove(); button = null; renderedMode = null; }
-            if (refreshButton !== null) { refreshButton.remove(); refreshButton = null; }
             return;
           }
           ensureButton();
@@ -6812,8 +6805,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           observer = null;
           if (button !== null) button.remove();
           button = null;
-          if (refreshButton !== null) refreshButton.remove();
-          refreshButton = null;
           renderedMode = null;
         }
 
@@ -6832,7 +6823,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           if (theme === undefined || typeof theme.getTheme !== 'function') return null;
           const core = createThemeToggleCore({
             t: (key, params) => translateCurrent(key, params),
-            isEnabled: () => getSettings().themeToggle !== false,
+            isEnabled: () => getSettings().sidebarButtons !== false && getSettings().themeToggle !== false,
             getTheme: () => {
               try { return theme.getTheme(); } catch { return undefined; }
             },
@@ -6840,7 +6831,6 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
               try { if (typeof theme.setTheme === 'function') theme.setTheme(id); } catch { /* ignore */ }
             },
             notify: toastMessage,
-            reload: () => { if (typeof location !== 'undefined') location.reload(); },
             applySystem: (id) => {
               const scheme = id === 'dark' ? 'dark' : 'light';
               return fetch('/dsh-powerup/api/system-theme', {
@@ -6875,7 +6865,110 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         }
         return install(ctx);
       }
+       // ------------------------------------------------------------------
+       // Page refresh: a button in the sidebar brand row that reloads the DSH
+       // page. Kept separate from the theme toggle so each has its own switch
+       // on the Power-Up page: turning the theme toggle off must not take the
+       // refresh button with it, and vice versa.
+       // ------------------------------------------------------------------
+       /**
+        * DOM controller for a page refresh button in the sidebar brand row.
+        * @param {{t?: Function, isEnabled?: Function, reload?: Function}} deps
+        */
+      function createPageRefreshCore(deps) {
+        const options = deps ?? {};
+        const t = typeof options.t === 'function' ? options.t : (key) => key;
+        const isEnabled = typeof options.isEnabled === 'function' ? options.isEnabled : () => true;
+        const reload = typeof options.reload === 'function'
+          ? options.reload
+          : () => { if (typeof location !== 'undefined') location.reload(); };
 
+        let button = null;
+        let observer = null;
+        let started = false;
+
+        const REFRESH_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M13 8a5 5 0 1 1-1.46-3.54M13 2.6v2.6h-2.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+        function hasDocument() {
+          return typeof document !== 'undefined' && document !== null
+            && typeof document.querySelector === 'function' && document.body !== null;
+        }
+
+        /** The sidebar brand row that holds the logo and the rail toggle. */
+        function brandRow() {
+          if (!hasDocument()) return null;
+          return document.querySelector('[class*="logoRow"]');
+        }
+
+        function ensureButton() {
+          const host = brandRow();
+          if (host === null || !isEnabled()) {
+            if (button !== null) { button.remove(); button = null; }
+            return;
+          }
+          if (button !== null && button.isConnected === true) return;
+          // A host re-render may have detached our node; drop the stale one
+          // before recreating so the brand row never has duplicates.
+          if (button !== null) { button.remove(); button = null; }
+          button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'dsh-powerup-page-refresh';
+          button.setAttribute('data-powerup-page-refresh', '');
+          const label = t('pageRefresh.label');
+          button.setAttribute('aria-label', label);
+          button.setAttribute('title', label);
+          button.innerHTML = REFRESH_ICON;
+          button.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            reload();
+          });
+          host.appendChild(button);
+        }
+
+        function sync() {
+          if (!started) return;
+          ensureButton();
+        }
+
+        function start() {
+          if (started || !hasDocument()) return;
+          started = true;
+          ensureButton();
+          if (typeof MutationObserver === 'function') {
+            observer = new MutationObserver(() => sync());
+            observer.observe(document.body, { childList: true, subtree: true });
+          }
+        }
+
+        function stop() {
+          started = false;
+          if (observer !== null) observer.disconnect();
+          observer = null;
+          if (button !== null) button.remove();
+          button = null;
+        }
+
+        return { start, stop, sync };
+      }
+
+      /** Install the sidebar page-refresh button. */
+      function installPageRefresh(ctx) {
+        const core = createPageRefreshCore({
+          t: (key, params) => translateCurrent(key, params),
+          isEnabled: () => getSettings().sidebarButtons !== false && getSettings().pageRefresh !== false,
+          reload: () => { if (typeof location !== 'undefined') location.reload(); },
+        });
+        ctx.effect(() => {
+          core.start();
+          const offSettings = subscribeSettings(() => core.sync());
+          return () => {
+            offSettings();
+            core.stop();
+          };
+        }, 'dsh-powerup: page refresh');
+        return core;
+      }
       /**
        * DOM-based masking for assistant reply prose. We observe the Chat view's
        * assistant reply rows and replace matching text fragments in place. The
@@ -13551,11 +13644,19 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
             howParts: [t('page.featureHow1'), t('page.featureHow2'), t('page.featureHow3')],
             modalExtra: actionsDetail,
           }),
-          featureCard('themeToggle', QuickIcon, 'page.themeTitle', 'page.themeBrief', {
-            descKey: 'page.themeDesc',
-            howKey: 'page.themeHow',
-            detail: settingRow('themeToggleSystem', settings.themeToggleSystem === true,
-              t('page.themeSystemLabel'), t('page.themeSystemHint')),
+          featureCard('sidebarButtons', QuickIcon, 'page.sidebarButtonsTitle', 'page.sidebarButtonsBrief', {
+            descKey: 'page.sidebarButtonsDesc',
+            howKey: 'page.sidebarButtonsHow',
+            detail: h('div', { className: 'dsh-powerup-card-detail' },
+              settingRow('themeToggle', settings.themeToggle !== false,
+                t('page.themeToggleLabel'), t('page.themeToggleHint')),
+              settings.themeToggle !== false
+                ? settingRow('themeToggleSystem', settings.themeToggleSystem === true,
+                  t('page.themeSystemLabel'), t('page.themeSystemHint'))
+                : null,
+              settingRow('pageRefresh', settings.pageRefresh !== false,
+                t('page.pageRefreshLabel'), t('page.pageRefreshHint')),
+            ),
           }),
           featureCard('launcher', LauncherIcon, 'page.launcherTitle', 'page.launcherBrief', {
             descKey: 'page.launcherDesc',
@@ -14769,6 +14870,7 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
         { label: 'dsh-powerup: locate session', run: installLocateSession },
         { label: 'dsh-powerup: scroll to top', run: installScrollToTop },
         { label: 'dsh-powerup: theme toggle', run: installThemeToggle },
+        { label: 'dsh-powerup: page refresh', run: installPageRefresh },
         { label: 'dsh-powerup: reply mask', run: installReplyMask },
       ];
 
@@ -15061,6 +15163,8 @@ html[data-platform="darwin"] .dsh-powerup-scrolltop:hover{background:var(--dsw-s
           createScrollToTopCore,
           createThemeToggleCore,
           installThemeToggle,
+          createPageRefreshCore,
+          installPageRefresh,
           LocateIcon,
           ScrollTopIcon,
           LAUNCHER_CSS,

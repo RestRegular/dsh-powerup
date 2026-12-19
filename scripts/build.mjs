@@ -61,6 +61,8 @@ const MANIFEST = [
   { file: 'ui/20-toast.js', from: 5990, to: 6014 },
   // Light/dark theme toggle in the sidebar brand row.
   { file: 'features/theme-toggle/10-core.js', from: 6015, to: 6207 },
+  // Page refresh button in the sidebar brand row (independent switch).
+  { file: 'features/page-refresh/10-core.js' },
   // DOM-based reply masking for assistant prose.
   { file: 'features/reply-mask/10-core.js', from: 6208, to: 6334 },
   // Installs every stylesheet constant as one <style> node.

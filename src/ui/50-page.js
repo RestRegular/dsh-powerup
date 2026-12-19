@@ -278,11 +278,19 @@
             howParts: [t('page.featureHow1'), t('page.featureHow2'), t('page.featureHow3')],
             modalExtra: actionsDetail,
           }),
-          featureCard('themeToggle', QuickIcon, 'page.themeTitle', 'page.themeBrief', {
-            descKey: 'page.themeDesc',
-            howKey: 'page.themeHow',
-            detail: settingRow('themeToggleSystem', settings.themeToggleSystem === true,
-              t('page.themeSystemLabel'), t('page.themeSystemHint')),
+          featureCard('sidebarButtons', QuickIcon, 'page.sidebarButtonsTitle', 'page.sidebarButtonsBrief', {
+            descKey: 'page.sidebarButtonsDesc',
+            howKey: 'page.sidebarButtonsHow',
+            detail: h('div', { className: 'dsh-powerup-card-detail' },
+              settingRow('themeToggle', settings.themeToggle !== false,
+                t('page.themeToggleLabel'), t('page.themeToggleHint')),
+              settings.themeToggle !== false
+                ? settingRow('themeToggleSystem', settings.themeToggleSystem === true,
+                  t('page.themeSystemLabel'), t('page.themeSystemHint'))
+                : null,
+              settingRow('pageRefresh', settings.pageRefresh !== false,
+                t('page.pageRefreshLabel'), t('page.pageRefreshHint')),
+            ),
           }),
           featureCard('launcher', LauncherIcon, 'page.launcherTitle', 'page.launcherBrief', {
             descKey: 'page.launcherDesc',

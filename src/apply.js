@@ -29,6 +29,7 @@
         { label: 'dsh-powerup: locate session', run: installLocateSession },
         { label: 'dsh-powerup: scroll to top', run: installScrollToTop },
         { label: 'dsh-powerup: theme toggle', run: installThemeToggle },
+        { label: 'dsh-powerup: page refresh', run: installPageRefresh },
         { label: 'dsh-powerup: reply mask', run: installReplyMask },
       ];
 

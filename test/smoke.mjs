@@ -302,7 +302,7 @@ const page = moduleExports.__test.PowerUpPage({ ctx });
 assert.equal(page.type, 'div');
 assert.ok(JSON.stringify(page).includes('dsh-powerup-hero'));
 assert.ok(JSON.stringify(page).includes('dsh-powerup-detail-link'), 'cards carry a details link');
-assert.ok(JSON.stringify(page).includes('系统亮暗模式切换'), 'the light/dark toggle has a feature card');
+assert.ok(JSON.stringify(page).includes('侧边栏快捷按钮'), 'the sidebar buttons group has a feature card');
 assert.ok(!JSON.stringify(page).includes('dsh-powerup-card-detail'), 'detail rows stay folded until expanded');
 
 // The detail modal renders two titled sections: description and tutorial.
@@ -1749,6 +1749,7 @@ assert.ok(JSON.stringify(scrollTopTree).includes('currentColor'), 'the back-to-t
 // ---------------------------------------------------------------------------
 
 // Theme toggle: respects the feature switch and flips the preferred palette.
+// Page refresh is now a separate controller with its own switch.
 {
   const brandRow = { children: [], appendChild(child) { this.children.push(child); child.isConnected = true; } };
   const savedQuerySelector = globalThis.document.querySelector;
@@ -1768,37 +1769,53 @@ assert.ok(JSON.stringify(scrollTopTree).includes('currentColor'), 'the back-to-t
     return node;
   };
   globalThis.MutationObserver = undefined;
-  let enabled = false;
+  let themeEnabled = false;
   let theme = { preference: 'system', active: { colorScheme: 'light' } };
   let lastSet = null;
-  let reloads = 0;
   const core = switcher.createThemeToggleCore({
     t: (key) => key,
-    isEnabled: () => enabled,
+    isEnabled: () => themeEnabled,
     getTheme: () => theme,
     setTheme: (id) => { lastSet = id; theme = { preference: id, active: { colorScheme: id } }; },
-    reload: () => { reloads += 1; },
   });
   core.start();
-  assert.equal(brandRow.children.length, 0, 'the buttons stay hidden while the feature is disabled');
-  enabled = true;
+  assert.equal(brandRow.children.length, 0, 'the theme button stays hidden while disabled');
+  themeEnabled = true;
   core.sync();
-  assert.equal(brandRow.children.length, 2, 'enabling the feature injects the theme and refresh buttons');
+  assert.equal(brandRow.children.length, 1, 'enabling injects only the theme button');
   const themeButton = created[0];
-  const refreshButton = created[1];
-  assert.equal(themeButton.getAttribute('data-powerup-theme-toggle'), '', 'the first button is the theme toggle');
-  assert.equal(refreshButton.getAttribute('data-powerup-page-refresh'), '', 'the second button is the page refresh');
-  assert.equal(refreshButton.getAttribute('aria-label'), 'pageRefresh.label', 'the refresh button is labelled');
+  assert.equal(themeButton.getAttribute('data-powerup-theme-toggle'), '', 'the button is the theme toggle');
   themeButton._listener({ preventDefault() {}, stopPropagation() {} });
   assert.equal(lastSet, 'dark', 'a click in light mode switches to dark');
   themeButton._listener({ preventDefault() {}, stopPropagation() {} });
   assert.equal(lastSet, 'light', 'a click in dark mode switches back to light');
+  themeEnabled = false;
+  core.sync();
+  assert.equal(brandRow.children.length, 0, 'disabling removes the theme button');
+  core.stop();
+
+  // Page refresh is independent: its own switch, its own button, reload callback.
+  let refreshEnabled = false;
+  let reloads = 0;
+  const refreshCore = switcher.createPageRefreshCore({
+    t: (key) => key,
+    isEnabled: () => refreshEnabled,
+    reload: () => { reloads += 1; },
+  });
+  refreshCore.start();
+  assert.equal(brandRow.children.length, 0, 'the refresh button stays hidden while disabled');
+  refreshEnabled = true;
+  refreshCore.sync();
+  assert.equal(brandRow.children.length, 1, 'enabling injects only the refresh button');
+  const refreshButton = created[created.length - 1];
+  assert.equal(refreshButton.getAttribute('data-powerup-page-refresh'), '', 'the button is the page refresh');
+  assert.equal(refreshButton.getAttribute('aria-label'), 'pageRefresh.label', 'the refresh button is labelled');
   refreshButton._listener({ preventDefault() {}, stopPropagation() {} });
   assert.equal(reloads, 1, 'clicking the refresh button reloads the DSH page');
-  enabled = false;
-  core.sync();
-  assert.equal(brandRow.children.length, 0, 'disabling the feature removes both sidebar buttons');
-  core.stop();
+  refreshEnabled = false;
+  refreshCore.sync();
+  assert.equal(brandRow.children.length, 0, 'disabling removes the refresh button');
+  refreshCore.stop();
   globalThis.document.querySelector = savedQuerySelector;
   globalThis.document.createElement = savedCreate;
   globalThis.MutationObserver = savedObserver;
@@ -2341,7 +2358,7 @@ assert.ok(/'dsh-powerup-prompt-new dsh-powerup-req-create'[\s\S]{0,200}'progress
 // switches) wins. The legacy `enabled` flag migrates to `contextMenu`.
 const ALL_ON_SETTINGS = {
   contextMenu: true, launcher: true, launcherContextMenu: true, launcherMenuInstall: false, sessionSwitch: true, jobStop: true,
-  update: true, locateSession: true, scrollToTop: true, themeToggle: true, themeToggleSystem: false, contentRendering: true, dualSend: false, workspacePrompts: true,
+  update: true, locateSession: true, scrollToTop: true, sidebarButtons: true, themeToggle: true, themeToggleSystem: false, pageRefresh: true, contentRendering: true, dualSend: false, workspacePrompts: true,
   taskProgress: true, taskProgressCooldown: 5, quickReplies: true, directAsk: true, directAskAutoTitle: false,
   directAskHistoryLimit: 30, directAskTurnsLimit: 200, oneClickEnable: true, oneClickRestart: true,
 };
@@ -2359,13 +2376,13 @@ globalThis.localStorage.getItem = () => '{"enabled":false}';
 assert.deepEqual(update.readSettings(), { ...ALL_ON_SETTINGS, contextMenu: false }, 'the legacy enabled flag migrates to contextMenu');
 globalThis.localStorage.getItem = () => JSON.stringify({
   contextMenu: false, launcher: false, launcherContextMenu: false, launcherMenuInstall: false, sessionSwitch: false, jobStop: false,
-  update: false, locateSession: false, scrollToTop: false, themeToggle: false, contentRendering: false, dualSend: true, workspacePrompts: false,
+  update: false, locateSession: false, scrollToTop: false, sidebarButtons: false, themeToggle: false, pageRefresh: false, contentRendering: false, dualSend: true, workspacePrompts: false,
   taskProgress: false, quickReplies: false, directAsk: false, directAskAutoTitle: true,
   directAskHistoryLimit: 7, directAskTurnsLimit: 40, oneClickEnable: false, oneClickRestart: false,
 });
 assert.deepEqual(update.readSettings(), {
   contextMenu: false, launcher: false, launcherContextMenu: false, launcherMenuInstall: false, sessionSwitch: false, jobStop: false,
-  update: false, locateSession: false, scrollToTop: false, themeToggle: false, themeToggleSystem: false, contentRendering: false, dualSend: true, workspacePrompts: false,
+  update: false, locateSession: false, scrollToTop: false, sidebarButtons: false, themeToggle: false, themeToggleSystem: false, pageRefresh: false, contentRendering: false, dualSend: true, workspacePrompts: false,
   taskProgress: false, taskProgressCooldown: 5, quickReplies: false, directAsk: false, directAskAutoTitle: true,
   directAskHistoryLimit: 7, directAskTurnsLimit: 40, oneClickEnable: false, oneClickRestart: false,
 });

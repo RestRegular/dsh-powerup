@@ -89,6 +89,8 @@
           createScrollToTopCore,
           createThemeToggleCore,
           installThemeToggle,
+          createPageRefreshCore,
+          installPageRefresh,
           LocateIcon,
           ScrollTopIcon,
           LAUNCHER_CSS,
