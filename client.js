@@ -2796,20 +2796,28 @@
           if (first !== null && typeof first.focus === 'function') first.focus();
         }
 
-        /** Capture-phase contextmenu handler: opens the action menu on the launcher nav. */
+        /** Capture-phase contextmenu handler: opens the action menu on the launcher nav and inside folder flyouts. */
         function onNavContextMenu(event) {
           if (menuEnabled() !== true) return;
           const target = event.target;
           if (!(target instanceof Element) && (target === null || typeof target?.closest !== 'function')) return;
-          const inside = typeof target.closest === 'function' && target.closest('nav.dsh-powerup-launcher') !== null;
-          if (!inside) return;
+          if (typeof target.closest !== 'function') return;
+          /* The folder flyout is appended to document.body, not the nav, so a
+             right-click on one of its tiles never matched the nav-only check.
+             Accept both surfaces. */
+          const inNav = target.closest('nav.dsh-powerup-launcher') !== null;
+          const inFolder = popup !== null && target.closest('.dsh-powerup-folder-pop') !== null;
+          if (!inNav && !inFolder) return;
           // Do not hijack the browser menu inside text fields (launcher rename).
-          if (typeof target.closest === 'function' && target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]') !== null) return;
+          if (target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]') !== null) return;
           event.preventDefault();
           event.stopPropagation();
+          /* A right-click inside a folder would otherwise leave the flyout open
+             underneath the action menu; close it so only the menu remains. */
+          if (inFolder) closePopup();
           /* Which tile was right-clicked decides what the menu's entries act
              on: the install entry opens that plugin's own install card. */
-          openActionMenu(event.clientX, event.clientY, describeTile(event.target));
+          openActionMenu(event.clientX, event.clientY, describeTile(target));
         }
 
         function positionPopup() {
@@ -3244,6 +3252,16 @@
 
         function describeTile(target) {
           if (target === null || target === undefined || typeof target.closest !== 'function') return null;
+          /* Folder flyout items carry their tile key on data-powerup-item and
+             live outside the nav, so resolve them before the nav-only paths. */
+          const folderItem = target.closest('[data-powerup-item]');
+          if (folderItem !== null && popup !== null && popup.element.contains(folderItem)) {
+            const key = folderItem.getAttribute('data-powerup-item');
+            const tile = tileMap().get(key);
+            if (tile !== undefined) {
+              return { kind: tile.isMore ? 'more' : 'panel', key: tile.key, label: tile.label, gridEl: tile.gridEl };
+            }
+          }
           const button = target.closest('button');
           if (button !== null && nav !== null && nav.contains(button)) {
             const described = describeButton(button);
